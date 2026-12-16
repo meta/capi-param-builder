@@ -403,3 +403,39 @@ class TestEventSourceUrlIndependentFromReferrer < Minitest::Test
     assert_nil(builder.get_referrer_url)
   end
 end
+
+# =============================================================================
+# Absolute-form REQUEST_URI (WEBrick sets it for every request)
+# =============================================================================
+class TestEventSourceUrlAbsoluteRequestUri < Minitest::Test
+  def url_for(request_uri)
+    builder = ParamBuilder.new
+    builder.process_request_from_context(
+      "HTTP_HOST" => "shop.example.com:8080", "rack.url_scheme" => "http",
+      "REQUEST_URI" => request_uri, "PATH_INFO" => "/ignored"
+    )
+    builder.get_event_source_url
+  end
+
+  def test_webrick_absolute_request_uri_keeps_path_and_query
+    assert_equal(
+      "http://shop.example.com:8080/track?fbclid=abc" + NET_NEW_SUFFIX_TESU,
+      url_for("http://shop.example.com:8080/track?fbclid=abc")
+    )
+  end
+
+  def test_absolute_request_uri_without_path
+    assert_equal(
+      "http://shop.example.com:8080/?q=1" + NET_NEW_SUFFIX_TESU,
+      url_for("https://shop.example.com?q=1")
+    )
+  end
+
+  def test_origin_form_request_uri_unchanged
+    assert_equal(
+      "http://shop.example.com:8080/p?next=http://x.example/" + NET_NEW_SUFFIX_TESU,
+      url_for("/p?next=http://x.example/")
+    )
+    assert_equal("http://shop.example.com:8080*" + NET_NEW_SUFFIX_TESU, url_for("*"))
+  end
+end

@@ -172,9 +172,20 @@ class RequestContextAdaptor
   end
   private_class_method :extract_scheme
 
+  # Scheme and authority of an absolute-form REQUEST_URI, which WEBrick sets
+  # for every request ("http://host/path?query").
+  ABSOLUTE_URI_PREFIX = %r{\A[a-zA-Z][a-zA-Z0-9+.\-]*://[^/?#]*}
+  private_constant :ABSOLUTE_URI_PREFIX
+
   def self.extract_request_uri(env)
     raw = env['REQUEST_URI']
-    return raw.to_s if raw && !raw.to_s.empty?
+    if raw && !raw.to_s.empty?
+      uri = raw.to_s
+      prefix = uri.b[ABSOLUTE_URI_PREFIX]
+      return uri if prefix.nil?
+      path = uri.byteslice(prefix.bytesize..-1)
+      return path.start_with?('/') ? path : "/#{path}"
+    end
 
     script_name = env['SCRIPT_NAME'].to_s
     path_info = env['PATH_INFO'].to_s
