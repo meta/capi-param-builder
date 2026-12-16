@@ -10,9 +10,20 @@ package com.facebook.capi.sdk.utils;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.facebook.capi.sdk.TestETLDPlusOneResolver;
+import com.facebook.capi.sdk.model.Constants;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -146,6 +157,48 @@ public class URIUtilsTest {
             defaultUriUtils.extractHostFromHttpHost(
                 "badProtocol://example.com:8080/docs/resource.html?name=value#section"))
         .isEqualTo(null);
+  }
+
+  @Test
+  @DisplayName("Fallback cookie domain skips country-code second-level suffixes")
+  void testFallbackSkipsCctldSecondLevelSuffixes() {
+    String[][] cases = {
+      {"example.co.uk", "example.co.uk"},
+      {"www.example.co.uk", "example.co.uk"},
+      {"shop.example.com.au", "example.com.au"},
+      {"EXAMPLE.CO.UK", "EXAMPLE.CO.UK"},
+      {"www.example.com", "example.com"},
+      {"myblog.github.io", "github.io"},
+    };
+    for (String[] c : cases) {
+      assertThat(new URIUtils().computeETLDPlusOneForHost(c[0])).as(c[0]).isEqualTo(c[1]);
+    }
+  }
+
+  @Test
+  @DisplayName("ccTLD suffix table is the same as the PHP SDK table")
+  void testCctldSuffixTableMatchesPhp() throws Exception {
+    // Found from the SDK directory (Gradle) or from the repository root.
+    Path constants = Paths.get("php/capi-param-builder/src/model/Constants.php");
+    Path dir = Paths.get("").toAbsolutePath();
+    while (dir != null && !Files.exists(dir.resolve(constants))) {
+      dir = dir.getParent();
+    }
+    assertThat(dir).as("directory holding " + constants).isNotNull();
+    String php = new String(Files.readAllBytes(dir.resolve(constants)), StandardCharsets.UTF_8);
+    String block = php.split("define\\('CCTLD_SECOND_LEVEL_PUBLIC_SUFFIXES'")[1];
+    Map<String, List<String>> expected = new HashMap<>();
+    Matcher entry = Pattern.compile("'([^']+)' => array\\(([^)]*)\\)").matcher(block);
+    while (entry.find()) {
+      List<String> labels = new ArrayList<>();
+      Matcher label = Pattern.compile("'([^']*)'").matcher(entry.group(2));
+      while (label.find()) {
+        labels.add(label.group(1));
+      }
+      expected.put(entry.group(1), labels);
+    }
+    assertThat(expected).hasSizeGreaterThan(30);
+    assertThat(Constants.CCTLD_SECOND_LEVEL_PUBLIC_SUFFIXES).isEqualTo(expected);
   }
 
   @Test

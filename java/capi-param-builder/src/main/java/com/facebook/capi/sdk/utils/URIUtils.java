@@ -14,6 +14,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 /** URI Utils to help resolve ETLD+1 from input full URL */
@@ -49,7 +50,7 @@ public class URIUtils {
       for (String domain : domainList) {
         String newDomain = extractHostFromHttpHost(domain);
         if (newDomain != null) {
-          this.domainList.add(newDomain);
+          this.domainList.add(stripTrailingDots(newDomain));
         }
       }
     }
@@ -70,7 +71,11 @@ public class URIUtils {
     if (this.etldPlusOne == null || this.host != host) {
       this.host = host;
       String hostName = extractHostFromHttpHost(host);
-      if (hostName != null && isIPAddress(hostName)) {
+      if (hostName != null) {
+        // "example.co.uk." is the same site as "example.co.uk".
+        hostName = stripTrailingDots(hostName);
+      }
+      if (hostName != null && !hostName.isEmpty() && isIPAddress(hostName)) {
         this.etldPlusOne = hostName;
         this.subDomainIndex = 0;
       } else {
@@ -97,10 +102,32 @@ public class URIUtils {
         }
       }
     }
+    // Backup plan: one level down, unless that is a listed public suffix such as co.uk, which
+    // browsers refuse as a cookie domain.
     if (host.split("\\.").length > 2) {
-      return host.substring(host.indexOf('.') + 1);
+      String parent = host.substring(host.indexOf('.') + 1);
+      if (!isListedPublicSuffix(parent)) {
+        return parent;
+      }
     }
     return host;
+  }
+
+  private static String stripTrailingDots(String value) {
+    int end = value.length();
+    while (end > 0 && value.charAt(end - 1) == '.') {
+      end--;
+    }
+    return value.substring(0, end);
+  }
+
+  private static boolean isListedPublicSuffix(String domain) {
+    String[] labels = domain.toLowerCase(Locale.ROOT).split("\\.", -1);
+    if (labels.length != 2) {
+      return false;
+    }
+    List<String> suffixes = Constants.CCTLD_SECOND_LEVEL_PUBLIC_SUFFIXES.get(labels[1]);
+    return suffixes != null && suffixes.contains(labels[0]);
   }
 
   /**

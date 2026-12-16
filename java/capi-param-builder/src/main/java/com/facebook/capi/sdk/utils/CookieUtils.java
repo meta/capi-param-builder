@@ -12,7 +12,6 @@ import com.facebook.capi.sdk.model.CookieSetting;
 import com.facebook.capi.sdk.model.FbcParamConfig;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -234,7 +233,6 @@ public class CookieUtils {
       return null;
     }
 
-    Map<String, List<String>> referrerQueries = parseReferrerQuery(referrer);
     StringBuilder newFbcPayload = new StringBuilder();
     for (FbcParamConfig config : this.fbcParamConfigs) {
       // Page URL first, then the referrer. A value outside the Meta Pixel's character set counts
@@ -242,7 +240,9 @@ public class CookieUtils {
       String[] pageValues = queries == null ? null : queries.get(config.query);
       String value = firstValidClickId(pageValues == null ? null : Arrays.asList(pageValues));
       if (value == null) {
-        value = firstValidClickId(referrerQueries.get(config.query));
+        value =
+            firstValidClickId(
+                RequestContextAdaptor.firstUrlParam(referrer, config.query).get(config.query));
       }
       if (value != null) {
         buildParamConfigs(newFbcPayload, config.query, config.prefix, value);
@@ -258,20 +258,6 @@ public class CookieUtils {
     }
     String first = values.get(0);
     return first != null && CLICK_ID.matcher(first).matches() ? first : null;
-  }
-
-  /**
-   * Query parameters of the referrer. Parsed by hand rather than with {@link java.net.URI}, which
-   * rejects characters browsers leave unescaped in a query (such as {@code |} and {@code ^}).
-   */
-  private static Map<String, List<String>> parseReferrerQuery(String referrer) {
-    int start = referrer == null ? -1 : referrer.indexOf('?');
-    if (start < 0) {
-      return Collections.emptyMap();
-    }
-    String query = referrer.substring(start + 1);
-    int hash = query.indexOf('#');
-    return RequestContextAdaptor.parseQueryString(hash < 0 ? query : query.substring(0, hash));
   }
 
   /**

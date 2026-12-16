@@ -328,6 +328,73 @@ public class ParamBuilderTest {
   }
 
   @Test
+  @DisplayName("The referrer's click ID is read as Client JS reads it")
+  void testRefererClickIdIsReadAsClientJsReadsIt() {
+    // Client JS takes the first fbclid after any '?', '#' or '&'.
+    String[][] cases = {
+      {"https://x.com/?a=1?fbclid=Q", "Q"},
+      {"https://x.com/#/p?fbclid=HASH", "HASH"},
+      {"https://x.com/?a=1#/p?fbclid=HASH", "HASH"},
+      {"https://x.com/?a=1#fbclid=HASH", "HASH"},
+      {"https://x.com/?fbclid=Q#/p?fbclid=HASH", "Q"},
+      {"https://x.com/#/p?fbclid=", null},
+      {"https://x.com/?fbclid=#/p?fbclid=HASH", null},
+      {"https://x.com/?fbclidx=1#fbclid=HASH", "HASH"},
+      {"https://x.com/#/p?xfbclid=HASH", null},
+      {"https://x.com:bad/?fbclid=Q", "Q"},
+    };
+    for (String[] c : cases) {
+      ParamBuilder paramBuilder = new ParamBuilder();
+      paramBuilder.processRequest("x.com", null, null, c[0]);
+      if (c[1] == null) {
+        assertThat(paramBuilder.getFbc()).as(c[0]).isNull();
+      } else {
+        assertThat(paramBuilder.getFbc())
+            .as(c[0])
+            .matches("fb\\.1\\.\\d+\\." + c[1] + "\\.[\\w-]{8}");
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("A 64 KB referrer is read in linear time")
+  void testLongRefererIsReadInLinearTime() {
+    for (String referer :
+        new String[] {
+          "https://x.com/" + repeat("?", 65536) + "fbclid=Q",
+          "https://x.com/" + repeat("?=", 32768) + "&fbclid=Q",
+          "https://x.com/" + repeat("&%", 32768) + "&fbclid=Q",
+        }) {
+      ParamBuilder paramBuilder = new ParamBuilder();
+      long start = System.nanoTime();
+      paramBuilder.processRequest("x.com", null, null, referer);
+      assertThat(System.nanoTime() - start).isLessThan(1_000_000_000L);
+      assertThat(paramBuilder.getFbc()).matches("fb\\.1\\.\\d+\\.Q\\.[\\w-]{8}");
+    }
+  }
+
+  @Test
+  @DisplayName("A trailing-dot host gets the PHP SDK's cookie domain and subdomain index")
+  void testTrailingDotHostGetsPhpCookieDomainAndIndex() {
+    String[][] cases = {
+      {"example.co.uk.", "example.co.uk", "2"},
+      {"www.example.com.", "example.com", "1"},
+      {"example.com.", "example.com", "1"},
+      {".", "", "0"},
+    };
+    for (String[] c : cases) {
+      ParamBuilder paramBuilder = new ParamBuilder();
+      List<CookieSetting> cookies = paramBuilder.processRequest(c[0], null, null);
+      assertThat(cookies).as(c[0]).hasSize(1);
+      assertThat(cookies.get(0).getDomain()).as(c[0]).isEqualTo(c[1]);
+      assertThat(paramBuilder.getFbp().split("\\.")[1]).as(c[0]).isEqualTo(c[2]);
+    }
+    ParamBuilder listed = new ParamBuilder(Arrays.asList("example.co.uk."));
+    List<CookieSetting> cookies = listed.processRequest("x.y.example.co.uk.", null, null);
+    assertThat(cookies.get(0).getDomain()).isEqualTo("example.co.uk");
+  }
+
+  @Test
   @DisplayName("Dots in a click ID are stored as __DOT__, as in the Meta Pixel")
   void testProcessRequestDotsInClickId() {
     Map<String, String[]> queries = new HashMap<String, String[]>();

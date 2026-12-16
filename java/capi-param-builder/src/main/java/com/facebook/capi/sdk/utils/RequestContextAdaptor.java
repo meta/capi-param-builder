@@ -18,9 +18,12 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.apache.commons.lang3.reflect.MethodUtils;
 
 /**
@@ -304,6 +307,47 @@ public final class RequestContextAdaptor {
       }
     }
     return result;
+  }
+
+  private static final Pattern URL_KEY = Pattern.compile("[?#&]([^?#&=]*)(=?)");
+
+  /**
+   * The first {@code name} parameter Client JS would read from a full URL, as {@code {name:
+   * [value]}}, or an empty map: a parameter starts after any {@code ?}, {@code #} or {@code &}, so
+   * a hash route ({@code #/p?fbclid=X}) and {@code ?a=1?fbclid=X} count. A key runs to {@code =},
+   * {@code &}, {@code #} or the end; one that runs into a {@code ?} holds that {@code ?}. Keys and
+   * values decode as in {@link #parseQueryString}. Linear in the URL length.
+   */
+  static Map<String, List<String>> firstUrlParam(String url, String name) {
+    if (url == null) {
+      return Collections.emptyMap();
+    }
+    Matcher match = URL_KEY.matcher(url);
+    while (match.find()) {
+      String rawKey = match.group(1);
+      boolean hasValue = !match.group(2).isEmpty();
+      int end = match.end();
+      if (!hasValue && end < url.length() && url.charAt(end) == '?') {
+        continue;
+      }
+      // A key decodes to at most its own length and to at least a ninth of it (a three-byte
+      // %XX%XX%XX character), so a key outside those bounds is skipped without decoding it, which
+      // throws for a malformed escape.
+      if (rawKey.length() < name.length()
+          || rawKey.length() > 9 * name.length()
+          || !parseQueryString(rawKey).containsKey(name)) {
+        continue;
+      }
+      if (!hasValue) {
+        return parseQueryString(rawKey);
+      }
+      int stop = end;
+      while (stop < url.length() && url.charAt(stop) != '&' && url.charAt(stop) != '#') {
+        stop++;
+      }
+      return parseQueryString(rawKey + "=" + url.substring(end, stop));
+    }
+    return Collections.emptyMap();
   }
 
   /**

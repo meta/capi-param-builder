@@ -135,7 +135,8 @@ public class CookieUtilsTest {
         .isEqualTo("REF");
     assertThat(cookieUtils.getNewFbcPayloadFromQuery(null, "https://a.com/?fbclid=R%2DA"))
         .isEqualTo("R-A");
-    assertThat(cookieUtils.getNewFbcPayloadFromQuery(null, "https://a.com/#fbclid=REF")).isNull();
+    assertThat(cookieUtils.getNewFbcPayloadFromQuery(null, "https://a.com/#fbclid=REF"))
+        .isEqualTo("REF");
     // Undecodable: ignored, as Client JS decodeURIComponent() rejects it.
     assertThat(cookieUtils.getNewFbcPayloadFromQuery(null, "https://a.com/?fbclid=%E0%A4&fbclid=B"))
         .isNull();
