@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 - DOB normalization drops impossible calendar dates (for example `02-31-1999` or `02-29-2023`) instead of normalizing them; the day must exist in the given month and year.
+- Accept `_fbc` and `_fbp` cookies whose appendix is any 8 characters, as Client JS, the other server SDKs and Meta's cookie parser do ([#45](https://github.com/facebook/capi-param-builder/issues/45)). v1.3.2 rejected these cookies, so the server dropped click IDs the browser kept. `_fbi` appendix validation is unchanged.
 
 ## v1.3.2
 

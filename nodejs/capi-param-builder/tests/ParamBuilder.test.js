@@ -201,6 +201,36 @@ describe('ParamBuilder base unit test', () => {
     expect(invalid_cookie_3[0].value).toEqual("fb.2."+ DUMMY_TIMESTAMP + "." + DUMMY_FBP_PAYLOAD + "." + DUMMY_APPENDIX_NET_NEW);
   });
 
+  // Issue #45 case 4: Client JS and Meta's `_fbc` parser accept any
+  // 8-character appendix, so the server must keep these cookies too.
+  test.each(['AAAAAAAA', 'abcdefgh', '!!!!!!!!'])(
+    'keeps _fbc and _fbp cookies with 8-character appendix %s',
+    (appendix) => {
+      const fbc = `fb.1.123.abc.${appendix}`;
+      const fbp = `fb.1.123.456.${appendix}`;
+      const builder = new ParamBuilder();
+      const cookies = builder.processRequest('walmart.com', {}, { _fbc: fbc, _fbp: fbp });
+      expect(builder.getFbc()).toEqual(fbc);
+      expect(builder.getFbp()).toEqual(fbp);
+      expect(cookies.length).toEqual(0);
+
+      builder.processRequest('walmart.com', { fbclid: 'abc' }, { _fbc: fbc });
+      expect(builder.getFbc()).toEqual(fbc);
+
+      builder.processRequest('walmart.com', { fbclid: 'def' }, { _fbc: fbc });
+      expect(builder.getFbc()).toEqual(`fb.1.${DUMMY_TIMESTAMP}.def.${DUMMY_APPENDIX_MODIFIED_NEW}`);
+    }
+  );
+
+  test.each(['zz', 'AAAAAAA', 'AAAAAAAAA'])(
+    'rejects _fbc cookie with appendix %s',
+    (appendix) => {
+      const builder = new ParamBuilder();
+      builder.processRequest('walmart.com', {}, { _fbc: `fb.1.123.abc.${appendix}` });
+      expect(builder.getFbc()).toEqual(null);
+    }
+  );
+
   test('testProcessRequestWithExistingCookie, contains v1 language token', () => {
     const builder = new ParamBuilder(['http://example.com:8080', 'https://test.com']);
     const updated_cookies = builder.processRequest(

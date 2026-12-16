@@ -823,4 +823,54 @@ final class ParamBuilderTest extends TestCase
             $this->assertNull($builder->getFbc(), $fbc);
         }
     }
+
+    // Issue #45 case 4: Client JS and Meta's `_fbc` parser accept any
+    // 8-character appendix, so the server must keep these cookies too.
+    public function testCookiesWithAnyEightCharacterAppendixAreKept()
+    {
+        foreach (array('AAAAAAAA', 'abcdefgh', '!!!!!!!!') as $appendix) {
+            $fbc = 'fb.1.123.abc.'.$appendix;
+            $fbp = 'fb.1.123.456.'.$appendix;
+            $builder = new ParamBuilder();
+            $cookies_to_set = $builder->processRequest(
+                'walmart.com',
+                [],
+                array('_fbc' => $fbc, '_fbp' => $fbp)
+            );
+            $this->assertSame($fbc, $builder->getFbc(), $fbc);
+            $this->assertSame($fbp, $builder->getFbp(), $fbp);
+            $this->assertCount(0, $cookies_to_set);
+        }
+
+        $builder = new ParamBuilder();
+        $builder->processRequest(
+            'walmart.com',
+            array('fbclid' => 'abc'),
+            array('_fbc' => 'fb.1.123.abc.AAAAAAAA')
+        );
+        $this->assertSame('fb.1.123.abc.AAAAAAAA', $builder->getFbc());
+
+        $builder->processRequest(
+            'walmart.com',
+            array('fbclid' => 'def'),
+            array('_fbc' => 'fb.1.123.abc.AAAAAAAA')
+        );
+        $this->assertStringEndsWith(
+            '.def.'.$this->appendix_modified_new,
+            $builder->getFbc()
+        );
+    }
+
+    public function testCookiesWithUnknownShortAppendixAreRejected()
+    {
+        foreach (array('zz', 'AAAAAAA', 'AAAAAAAAA') as $appendix) {
+            $builder = new ParamBuilder();
+            $builder->processRequest(
+                'walmart.com',
+                [],
+                array('_fbc' => 'fb.1.123.abc.'.$appendix)
+            );
+            $this->assertNull($builder->getFbc(), $appendix);
+        }
+    }
 }

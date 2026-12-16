@@ -170,6 +170,7 @@ export declare class ParamBuilder {
   private _buildParamConfigs(existing_payload: string, query: string, prefix: string, value: string): string;
   private _preprocessCookie(cookies: Cookies | null, cookie_name: string): string | null;
   private _isValidSegmentCount(length: number): boolean;
+  private _isAcceptedCookieAppendix(appendix_value: string): boolean;
   private _validateAppendix(appendix_value: string): boolean;
   private _validateCoreStructure(segments: string[]): boolean;
   private _updateCookieWithLanguageToken(cookie_value: string, cookie_name: string): string;

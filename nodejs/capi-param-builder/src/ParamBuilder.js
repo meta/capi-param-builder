@@ -60,7 +60,7 @@ class ParamBuilder {
       return null;
     }
     if (segments.length === Constants.MAX_PAYLOAD_WITH_LANGUAGE_TOKEN_SPLIT_LENGTH) {
-      if (!this._validateAppendix(segments[segments.length - 1])) {
+      if (!this._isAcceptedCookieAppendix(segments[segments.length - 1])) {
         return null;
       }
     }
@@ -76,6 +76,13 @@ class ParamBuilder {
   _isValidSegmentCount(length) {
     return length >= Constants.MIN_PAYLOAD_SPLIT_LENGTH &&
       length <= Constants.MAX_PAYLOAD_WITH_LANGUAGE_TOKEN_SPLIT_LENGTH;
+  }
+
+  // Same rule as Client JS and Meta's `_fbc` parser. `_fbi` keeps the
+  // stricter _validateAppendix(), which decides what is stripped from the IP.
+  _isAcceptedCookieAppendix(appendix_value) {
+    return Constants.SUPPORTED_PARAM_BUILDER_LANGUAGES_TOKEN.includes(appendix_value) ||
+      appendix_value.length === Constants.APPENDIX_LENGTH_V2;
   }
 
   _validateAppendix(appendix_value) {

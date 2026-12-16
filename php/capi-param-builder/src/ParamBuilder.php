@@ -110,6 +110,14 @@ final class ParamBuilder
         return false;
     }
 
+    // Same rule as Client JS and Meta's `_fbc` parser. `_fbi` keeps the
+    // stricter validateAppendix(), which decides what is stripped from the IP.
+    private static function isAcceptedCookieAppendix($appendix_value)
+    {
+        return in_array($appendix_value, SUPPORTED_LANGUAGES_TOKEN, true)
+            || strlen($appendix_value) == APPENDIX_LENGTH_V2;
+    }
+
     // pre-process cookie if it exists
     private function preProcess($cookie, $cookie_name, $host)
     {
@@ -148,7 +156,7 @@ final class ParamBuilder
         // Cookie exist, contains language token. Validate it
         if (
             $slice_length == PAYLOAD_SPLIT_LENGTH_WITH_LANGUAGE_TOKEN &&
-            !self::validateAppendix(
+            !self::isAcceptedCookieAppendix(
                 $slices[PAYLOAD_SPLIT_LENGTH_WITH_LANGUAGE_TOKEN - 1]
             )
         ) {
