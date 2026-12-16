@@ -16,6 +16,9 @@ All notable changes to this project will be documented in this file.
   - For a click ID longer than 500 characters, there is no FBC at all: `getFbc()` returns `null`, even when an `_fbc` cookie exists, and no `_fbc` cookie is set.
 - When the request carries several `_fbp` cookies, the first well-formed one is used ([#45](https://github.com/facebook/capi-param-builder/issues/45)). A malformed `_fbp` listed first (for example one with a 9-character appendix or an empty payload, written by another tool) made the SDK mint a new `_fbp` and set it on the site's domain, which replaced the valid browser ID; the malformed cookie stayed first, so this repeated on every request. A new `_fbp` is now minted only when none is well-formed. `_fbc` still uses the first cookie, as Client JS and the Meta Pixel do. `$_COOKIE` keeps only the first `_fbp`, so this needs the raw Cookie header, which `processRequestFromContext` reads.
 - The SDK no longer needs the `ctype` extension, which `composer.json` does not require: on PHP builds without it (for example Alpine's `php83` without `php83-ctype`, or `php -n`), any request with an `_fbc` or `_fbp` cookie threw `Call to undefined function FacebookAds\ctype_digit()`.
+- Invalid UTF-8 in the Host, Referer or request URI is replaced with U+FFFD in `getReferrerUrl()`, `getEventSourceUrl()` and the cookie domain, so `json_encode` of the results no longer fails.
+- An IPv4-mapped request address (`::ffff:a.b.c.d`) is read as IPv4.
+- A header the visitor sends twice and the server passes on as an array (Swoole, which Laravel Octane uses, does this for `Referer` and `X-Forwarded-For`) no longer makes `processRequestFromContext` throw a `TypeError`; its first value is used.
 
 ## v1.3.2
 

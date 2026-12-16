@@ -19,6 +19,9 @@ All notable changes to this project will be documented in this file.
 - When the request carries several `_fbp` cookies, the first well-formed one is used ([#45](https://github.com/facebook/capi-param-builder/issues/45)). A malformed `_fbp` listed first (for example one with a 9-character appendix or an empty payload, written by another tool) made the SDK mint a new `_fbp` and set it on the site's domain, which replaced the valid browser ID; the malformed cookie stayed first, so this repeated on every request. A new `_fbp` is now minted only when none is well-formed. `_fbc` still uses the first cookie, as Client JS and the Meta Pixel do.
 - Fixed request processing on Ruby 4.0, which removed `CGI.parse`: a request URL with a query string no longer drops the visitor's `_fbp` / `_fbc` cookies, and a referer with a query string (for example an `?fbclid=` landing page) no longer raises `NoMethodError`.
 - The SDK no longer requires the `base64` gem, so it loads under Bundler on Ruby 3.4+ without adding `base64` to the Gemfile. Appendix values are unchanged.
+- Invalid UTF-8 in the Host, Referer or request URI is replaced with U+FFFD, so the app's `JSON.generate` of the results no longer raises and loses the event. An `_fbc` / `_fbp` with invalid UTF-8 passed to `process_request` is ignored instead of raising `ArgumentError`.
+- An absolute-form `REQUEST_URI` (`http://host/path?q`, as WEBrick sets it) no longer duplicates the scheme and host in the event source URL.
+- A Host header that holds only a port (`:80`, `[]:443`) now uses subdomain index 0 and sets no cookie domain.
 
 ## v1.3.0
 - Adding support for taking request context as input to the SDK.
