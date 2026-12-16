@@ -167,23 +167,18 @@ async function processAndroidBrowserProperties() {
     if (!path) {
       return;
     }
-    const promise = new Promise((resolve, reject) => {
+    const promise = new Promise((resolve) => {
       const xhr = new window.XMLHttpRequest();
       const fullPath = 'properties://browser/' + path;
       xhr.open('GET', fullPath);
+      // Every answer settles: the in-app browser answers 404 when it has no
+      // click ID, and an unsettled request would hold the whole collection.
       xhr.onload = function () {
-        if (
-          xhr.readyState === xhr.DONE &&
-          xhr.status >= 200 &&
-          xhr.status < 300
-        ) {
-          if (xhr.responseText) {
-            resolve(xhr.responseText);
-          }
-        }
+        const ok = xhr.status >= 200 && xhr.status < 300;
+        resolve(ok && xhr.responseText ? xhr.responseText : null);
       };
       xhr.onerror = function () {
-        reject(new Error('warning: ebp got overrides.'));
+        resolve(null);
       };
       xhr.send();
     });

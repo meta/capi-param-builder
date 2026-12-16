@@ -162,6 +162,35 @@ describe('Test clientParamBuilder', () => {
     );
   });
 
+  // The Android in-app browser answers 404 when it has no click ID
+  // (ClickIDResponder.buildFaultedResponse in fbandroid).
+  test.each([
+    [
+      'a 404',
+      { status: 404, responseText: 'Cannot fetch from pool, state: -1' },
+    ],
+    ['an empty 200', { status: 200, responseText: '' }],
+    ['a network error', { error: true }],
+  ])('processAndCollectAllParams android settles on %s', async (_, answer) => {
+    setup_android();
+    window.XMLHttpRequest.mockImplementation(function () {
+      this.open = () => {};
+      this.send = () =>
+        setTimeout(() => {
+          Object.assign(this, answer, { readyState: 4 });
+          answer.error ? this.onerror() : this.onload();
+        }, 5);
+    });
+    const getIpFn = jest.fn(() => '2001:db8::1');
+    const params = await Promise.race([
+      processAndCollectAllParams('http://test.com', getIpFn),
+      new Promise((resolve) => setTimeout(() => resolve('pending'), 1000)),
+    ]);
+    expect(params).not.toEqual('pending');
+    expect(params[CLICKTHROUGH_COOKIE_NAME]).toEqual('');
+    expect(getIpFn).toHaveBeenCalledTimes(1);
+  });
+
   test('processAndCollectAllParams ios, fetch clickID from ebp', async () => {
     setup_ios();
     const params = await processAndCollectAllParams('http://test.com');
