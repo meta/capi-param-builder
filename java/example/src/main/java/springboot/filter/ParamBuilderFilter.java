@@ -11,9 +11,7 @@ import com.facebook.capi.sdk.ParamBuilder;
 import com.facebook.capi.sdk.model.CookieSetting;
 import java.io.IOException;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import javax.servlet.Filter;
 import javax.servlet.FilterChain;
 import javax.servlet.ServletException;
@@ -37,17 +35,14 @@ public class ParamBuilderFilter implements Filter {
       ParamBuilder paramBuilder = new ParamBuilder(Arrays.asList("example.com", "localhost"));
       // ParamBuilder paramBuilder = new ParamBuilder(new DefaultETLDPlusOneResolver());
 
-      // Note: cast to HttpServletRequest to access request.getCookies() for web service.
-      // If your service is not garenteed web container, please choose another option.
+      // Note: cast to HttpServletRequest so the SDK can read the headers and cookies.
+      // If your service is not guaranteed to run in a web container, build a
+      // PlainDataObject and pass it to processRequestFromContext instead.
       HttpServletRequest request = (HttpServletRequest) servletRequest;
       HttpServletResponse response = (HttpServletResponse) servletResponse;
-      Map<String, String> cookieMap = getCookiesToMap(request.getCookies());
-      List<CookieSetting> updatedCookieList =
-          paramBuilder.processRequest(
-              request.getHeader("host"),
-              request.getParameterMap(),
-              cookieMap,
-              request.getHeader("referer"));
+      // processRequestFromContext reads the raw query string and Cookie header, so
+      // a repeated fbclid or _fbc resolves to the first value, as in Client JS.
+      List<CookieSetting> updatedCookieList = paramBuilder.processRequestFromContext(request);
       for (CookieSetting updatedCookie : updatedCookieList) {
         Cookie cookie = new Cookie(updatedCookie.getName(), updatedCookie.getValue());
         cookie.setMaxAge(updatedCookie.getMaxAge());
@@ -63,15 +58,5 @@ public class ParamBuilderFilter implements Filter {
     } else {
       filterChain.doFilter(servletRequest, servletResponse);
     }
-  }
-
-  private Map<String, String> getCookiesToMap(Cookie[] cookie) {
-    Map<String, String> cookieMap = new HashMap<>();
-    if (cookie != null) {
-      for (Cookie c : cookie) {
-        cookieMap.put(c.getName(), c.getValue());
-      }
-    }
-    return cookieMap;
   }
 }

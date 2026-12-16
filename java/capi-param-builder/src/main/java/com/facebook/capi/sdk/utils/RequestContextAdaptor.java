@@ -8,10 +8,14 @@
 package com.facebook.capi.sdk.utils;
 
 import com.facebook.capi.sdk.model.PlainDataObject;
-import java.io.UnsupportedEncodingException;
+import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Array;
 import java.lang.reflect.Method;
 import java.net.URLDecoder;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -141,7 +145,9 @@ public final class RequestContextAdaptor {
         try {
           Object cookie = Array.get(cookies, i);
           Object name = invokeNoArg(cookie, "getName");
-          if (name instanceof String) {
+          // First occurrence wins, as in Client JS and the browser's own
+          // ordering of same-name cookies (most specific Path, then oldest).
+          if (name instanceof String && !cookieMap.containsKey(name)) {
             // Servlet `Cookie.getValue()` may return null per spec; coerce
             // to empty string so the cookie is preserved (matches PHP /
             // Python / Ruby which keep `name=` as `""`).
@@ -274,7 +280,9 @@ public final class RequestContextAdaptor {
         continue;
       }
       String key = pair.substring(0, eq).trim();
-      if (key.isEmpty()) {
+      // First occurrence wins, as in Client JS and the browser's own ordering
+      // of same-name cookies (most specific Path, then oldest, first).
+      if (key.isEmpty() || result.containsKey(key)) {
         continue;
       }
       String value = pair.substring(eq + 1).trim();
@@ -308,40 +316,99 @@ public final class RequestContextAdaptor {
         rawKey = pair.substring(0, eq);
         rawValue = pair.substring(eq + 1);
       }
+      String key;
       try {
-        String key = URLDecoder.decode(rawKey, "UTF-8");
-        if (key.isEmpty()) {
-          continue;
-        }
-        String value = URLDecoder.decode(rawValue, "UTF-8");
-        List<String> bucket = result.get(key);
-        if (bucket == null) {
-          bucket = new ArrayList<String>();
-          result.put(key, bucket);
-        }
-        bucket.add(value);
+        key = URLDecoder.decode(rawKey, "UTF-8");
       } catch (Exception e) {
-        // Per-pair isolation
+        continue; // Per-pair isolation
       }
+      if (key.isEmpty()) {
+        continue;
+      }
+      String value;
+      try {
+        value = formDecodeStrict(rawValue);
+      } catch (CharacterCodingException e) {
+        // Keep the position with an empty value, so a later duplicate cannot
+        // take the place of a first value that failed to decode.
+        value = "";
+      }
+      List<String> bucket = result.get(key);
+      if (bucket == null) {
+        bucket = new ArrayList<String>();
+        result.put(key, bucket);
+      }
+      bucket.add(value);
     }
     return result;
   }
 
   /**
-   * Percent-decode a cookie value WITHOUT converting {@code +} to space. {@link URLDecoder} applies
-   * form decoding ({@code +} -&gt; {@code ' '}), which would corrupt base64 / JWT-like cookie
-   * values. Pre-escaping {@code +} to {@code %2B} causes URLDecoder to restore them as literal
-   * {@code +}.
+   * Form-decode a query value ({@code +} is a space) the way Client JS {@code decodeURIComponent()}
+   * accepts it: a malformed escape or invalid UTF-8 throws, where {@link URLDecoder} would insert
+   * replacement characters.
+   */
+  static String formDecodeStrict(String raw) throws CharacterCodingException {
+    return decodeStrict(raw, true);
+  }
+
+  private static String decodeStrict(String raw, boolean plusIsSpace)
+      throws CharacterCodingException {
+    ByteArrayOutputStream bytes = new ByteArrayOutputStream(raw.length());
+    int i = 0;
+    while (i < raw.length()) {
+      if (raw.charAt(i) == '%') {
+        int hi = i + 2 < raw.length() ? hexValue(raw.charAt(i + 1)) : -1;
+        int lo = hi < 0 ? -1 : hexValue(raw.charAt(i + 2));
+        if (lo < 0) {
+          throw new CharacterCodingException();
+        }
+        bytes.write((hi << 4) | lo);
+        i += 3;
+      } else {
+        int end = raw.indexOf('%', i);
+        end = end < 0 ? raw.length() : end;
+        String text = raw.substring(i, end);
+        byte[] chunk =
+            (plusIsSpace ? text.replace('+', ' ') : text).getBytes(StandardCharsets.UTF_8);
+        bytes.write(chunk, 0, chunk.length);
+        i = end;
+      }
+    }
+    return StandardCharsets.UTF_8
+        .newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+        .decode(ByteBuffer.wrap(bytes.toByteArray()))
+        .toString();
+  }
+
+  private static int hexValue(char c) {
+    if (c >= '0' && c <= '9') {
+      return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+      return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+      return c - 'A' + 10;
+    }
+    return -1;
+  }
+
+  /**
+   * Percent-decode a cookie value WITHOUT converting {@code +} to space (base64 / JWT-like values
+   * keep a literal {@code +}). A malformed escape or invalid UTF-8 returns the raw value.
    */
   static String percentDecode(String value) {
     if (value == null || value.isEmpty()) {
       return value;
     }
-    String escaped = value.replace("+", "%2B");
     try {
-      return URLDecoder.decode(escaped, "UTF-8");
-    } catch (UnsupportedEncodingException e) {
-      // UTF-8 is always supported on JDK 1.5+; defensive fallback.
+      return decodeStrict(value, false);
+    } catch (CharacterCodingException e) {
+      // Keep the raw value, as Client JS reads it, so the cookie still claims
+      // its name and a later same-name cookie cannot take over.
       return value;
     }
   }

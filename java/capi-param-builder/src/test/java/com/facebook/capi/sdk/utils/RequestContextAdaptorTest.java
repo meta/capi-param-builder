@@ -380,6 +380,49 @@ public class RequestContextAdaptorTest {
     assertThat(result.cookies.get("jwt")).isEqualTo("eyJ+payload");
   }
 
+  // Issue #45: Client JS and the other SDKs use the first `_fbc`.
+  @Test
+  @DisplayName("Cookie: repeated name keeps the first value")
+  void testCookieRepeatedNameKeepsFirst() {
+    Map<String, String> env = new HashMap<String, String>();
+    env.put("HTTP_COOKIE", "_fbc=fb.1.1700000000000.AAA; _fbc=fb.1.1700000001000.BBB");
+    PlainDataObject result = RequestContextAdaptor.extract(env);
+    assertThat(result.cookies.get("_fbc")).isEqualTo("fb.1.1700000000000.AAA");
+  }
+
+  @Test
+  @DisplayName("Cookie: an undecodable first value is kept raw and still wins")
+  void testCookieUndecodableFirstValueKeptRaw() {
+    for (String bad : new String[] {"fb.1.123.A%ZZ", "fb.1.123.A%E0"}) {
+      Map<String, String> env = new HashMap<String, String>();
+      env.put("HTTP_COOKIE", "_fbc=" + bad + "; _fbc=fb.1.123.BBB");
+      PlainDataObject result = RequestContextAdaptor.extract(env);
+      assertThat(result.cookies.get("_fbc")).isEqualTo(bad);
+    }
+  }
+
+  @Test
+  @DisplayName("Servlet: repeated cookie name keeps the first Cookie")
+  void testServletRepeatedCookieKeepsFirst() {
+    FakeCookie[] cookies =
+        new FakeCookie[] {
+          new FakeCookie("_fbc", "fb.1.1700000000000.AAA"),
+          new FakeCookie("_fbc", "fb.1.1700000001000.BBB"),
+        };
+    PlainDataObject result =
+        RequestContextAdaptor.extract(new FakeServletRequest(null, null, null, cookies));
+    assertThat(result.cookies.get("_fbc")).isEqualTo("fb.1.1700000000000.AAA");
+  }
+
+  @Test
+  @DisplayName("Query: a value that fails to decode keeps its position as an empty string")
+  void testQueryUndecodableValueKeepsPosition() {
+    Map<String, String> env = new HashMap<String, String>();
+    env.put("QUERY_STRING", "fbclid=%ZZ&fbclid=%E0%A4&fbclid=%A&fbclid=a+b%2D%E6%97%A5");
+    PlainDataObject result = RequestContextAdaptor.extract(env);
+    assertThat(result.queryParams.get("fbclid")).containsExactly("", "", "", "a b-\u65e5");
+  }
+
   @Test
   @DisplayName("Cookie: base64 padding preserved by split-on-first-=")
   void testCookieBase64Padding() {

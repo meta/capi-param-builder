@@ -10,9 +10,7 @@ package com.example.springboot;
 import com.facebook.capi.sdk.ParamBuilder;
 import com.facebook.capi.sdk.model.CookieSetting;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -30,13 +28,9 @@ public class DemoController {
     ParamBuilder paramBuilder = new ParamBuilder(Arrays.asList("localhost", "example.com"));
     // ParamBuilder paramBuilder = new ParamBuilder(new DefaultETLDPlusOneResolver());
 
-    Map<String, String> cookieMap = getCookiesToMap(request.getCookies());
-    List<CookieSetting> updatedCookieList =
-        paramBuilder.processRequest(
-            request.getHeader("host"),
-            request.getParameterMap(),
-            cookieMap,
-            request.getHeader("referer")); // Referer is optional
+    // processRequestFromContext reads the raw query string and Cookie header, so
+    // a repeated fbclid or _fbc resolves to the first value, as in Client JS.
+    List<CookieSetting> updatedCookieList = paramBuilder.processRequestFromContext(request);
     for (CookieSetting updatedCookie : updatedCookieList) {
       Cookie cookie = new Cookie(updatedCookie.getName(), updatedCookie.getValue());
       cookie.setMaxAge(updatedCookie.getMaxAge());
@@ -56,15 +50,5 @@ public class DemoController {
     model.addAttribute("fbp", fbp);
     model.addAttribute("controller", "Normal controller");
     return "demo";
-  }
-
-  private Map<String, String> getCookiesToMap(Cookie[] cookie) {
-    Map<String, String> cookieMap = new HashMap<>();
-    if (cookie != null) {
-      for (Cookie c : cookie) {
-        cookieMap.put(c.getName(), c.getValue());
-      }
-    }
-    return cookieMap;
   }
 }

@@ -42,6 +42,9 @@ public class Constants {
   /** Query params name representing clickID */
   public static final String FBCLID_STRING = "fbclid";
 
+  /** Client JS ignores click IDs longer than this. */
+  public static final int MAX_CLICK_ID_LENGTH = 500;
+
   /** ClickID string */
   public static final String CLICK_ID_STRING = "clickID";
 

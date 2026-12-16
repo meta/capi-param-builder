@@ -49,12 +49,12 @@ public class CookieUtilsTest {
   @Test
   @DisplayName("Testing preprocessCookies for validation check")
   void testPreprocessCookies() {
-    cookies.put("too_long_cookie_name", "123.234.345.678.902.balabala");
-    cookies.put("too_short_cookie_name", "123.234.345.");
-    cookies.put("invalid_language_token", "123.234.345.678.abc");
-    cookies.put("valid_language_token_not_java", "123.234.345.678.Bg");
-    cookies.put("valid_language_token_java", "123.234.345.678.Aw");
-    cookies.put("valid_cookie_no_language_token", "123.234.345.678");
+    cookies.put("too_long_cookie_name", "fb.234.345.678.902.balabala");
+    cookies.put("too_short_cookie_name", "fb.234.345.");
+    cookies.put("invalid_language_token", "fb.234.345.678.abc");
+    cookies.put("valid_language_token_not_java", "fb.234.345.678.Bg");
+    cookies.put("valid_language_token_java", "fb.234.345.678.Aw");
+    cookies.put("valid_cookie_no_language_token", "fb.234.345.678");
     // Basic validation check
     assertThat(cookieUtils.preprocessCookies(null, "cookie_name", updatedCookiesMap)).isNull();
     assertThat(cookieUtils.preprocessCookies(new HashMap<>(), "cookie_name", updatedCookiesMap))
@@ -70,10 +70,10 @@ public class CookieUtilsTest {
     assertThat(
             cookieUtils.preprocessCookies(
                 cookies, "valid_language_token_not_java", updatedCookiesMap))
-        .isEqualTo("123.234.345.678.Bg");
+        .isEqualTo("fb.234.345.678.Bg");
     assertThat(
             cookieUtils.preprocessCookies(cookies, "valid_language_token_java", updatedCookiesMap))
-        .isEqualTo("123.234.345.678.Aw");
+        .isEqualTo("fb.234.345.678.Aw");
     assertThat(updatedCookiesMap.size()).isEqualTo(0);
     // Valid existing cookie w/o language token, add language token and update the cookie
     assertThat(cookieUtils.preprocessCookies(cookies, Constants.FBC_COOKIE_NAME, updatedCookiesMap))
@@ -81,6 +81,84 @@ public class CookieUtilsTest {
     assertThat(updatedCookiesMap.get(Constants.FBC_COOKIE_NAME).getValue())
         .isEqualTo("fb.1.1234.fbcTest." + APPENDIX_NO_CHANGE);
     assertThat(updatedCookiesMap.size()).isEqualTo(1);
+  }
+
+  // Issue #45: reject what Client JS, PHP and Node reject.
+  @Test
+  @DisplayName("preprocessCookies rejects a malformed core structure")
+  void testPreprocessCookiesRejectsMalformedStructure() {
+    for (String value :
+        new String[] {
+          "xx.1.123.abc",
+          "fb.a.b.abc",
+          "fb.1x.123.abc",
+          "fb.-1.123abc.abc",
+          "fb.1.123..Aw",
+          "fb.1.123.abc.",
+          "fb.1.123.",
+          "123.234.345.678.Aw",
+        }) {
+      Map<String, String> malformed = new HashMap<String, String>();
+      malformed.put(Constants.FBC_COOKIE_NAME, value);
+      assertThat(
+              cookieUtils.preprocessCookies(
+                  malformed, Constants.FBC_COOKIE_NAME, updatedCookiesMap))
+          .as(value)
+          .isNull();
+    }
+    assertThat(updatedCookiesMap).isEmpty();
+  }
+
+  @Test
+  @DisplayName("getNewFbcPayloadFromQuery resolves inputs the way Client JS does")
+  void testGetNewFbcPayloadFromQueryMatchesClientJs() {
+    Map<String, String[]> queries = new HashMap<String, String[]>();
+    // Empty page value: fall back to the referrer.
+    queries.put("fbclid", new String[] {"", "B"});
+    assertThat(cookieUtils.getNewFbcPayloadFromQuery(queries, null)).isNull();
+    assertThat(cookieUtils.getNewFbcPayloadFromQuery(queries, "https://a.com/?fbclid=REF"))
+        .isEqualTo("REF");
+    queries.put("fbclid", new String[0]);
+    assertThat(cookieUtils.getNewFbcPayloadFromQuery(queries, null)).isNull();
+    // Referrer: first value only, never a concatenation; an empty first value is absent.
+    assertThat(cookieUtils.getNewFbcPayloadFromQuery(null, "https://a.com/?fbclid=RA&fbclid=RB"))
+        .isEqualTo("RA");
+    assertThat(cookieUtils.getNewFbcPayloadFromQuery(null, "https://a.com/?fbclid=&fbclid=RB"))
+        .isNull();
+    assertThat(cookieUtils.getNewFbcPayloadFromQuery(null, "https://a.com/?fbclid#x=1")).isNull();
+    // Characters java.net.URI rejects but browsers send unescaped.
+    assertThat(
+            cookieUtils.getNewFbcPayloadFromQuery(
+                null, "https://a.com/p?x=a|b{c}^d`e&fbclid=REF#frag"))
+        .isEqualTo("REF");
+    assertThat(cookieUtils.getNewFbcPayloadFromQuery(null, "https://a.com/my page?fbclid=REF"))
+        .isEqualTo("REF");
+    assertThat(cookieUtils.getNewFbcPayloadFromQuery(null, "https://a.com/?fbclid=R%2DA"))
+        .isEqualTo("R-A");
+    assertThat(cookieUtils.getNewFbcPayloadFromQuery(null, "https://a.com/#fbclid=REF")).isNull();
+    // Undecodable: ignored, as Client JS decodeURIComponent() rejects it.
+    assertThat(cookieUtils.getNewFbcPayloadFromQuery(null, "https://a.com/?fbclid=%E0%A4&fbclid=B"))
+        .isNull();
+  }
+
+  @Test
+  @DisplayName("getNewFbcPayloadFromQuery ignores click IDs longer than 500 characters")
+  void testGetNewFbcPayloadFromQueryLengthLimit() {
+    Map<String, String[]> queries = new HashMap<String, String[]>();
+    queries.put("fbclid", new String[] {repeat('a', 501)});
+    assertThat(cookieUtils.getNewFbcPayloadFromQuery(queries, null)).isNull();
+    assertThat(
+            cookieUtils.getNewFbcPayloadFromQuery(
+                null, "https://a.com/?fbclid=" + repeat('r', 501)))
+        .isNull();
+    queries.put("fbclid", new String[] {repeat('a', 500)});
+    assertThat(cookieUtils.getNewFbcPayloadFromQuery(queries, null)).isEqualTo(repeat('a', 500));
+  }
+
+  private static String repeat(char c, int n) {
+    char[] chars = new char[n];
+    Arrays.fill(chars, c);
+    return new String(chars);
   }
 
   @Test

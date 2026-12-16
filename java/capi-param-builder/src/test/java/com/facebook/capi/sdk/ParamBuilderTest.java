@@ -209,15 +209,14 @@ public class ParamBuilderTest {
   }
 
   @Test
-  @DisplayName("Contains existing cookies. GetFbc is valid, but getFbp is invalid")
+  @DisplayName("Trailing-dot fbc and invalid-appendix fbp are rejected, as in Client JS")
   void testGetFbcGetFbpWithInvalidCookie() {
-    Map<String, String> existingCookie = new HashMap<String, String>();
     requestCookieMap.put(Constants.FBC_COOKIE_NAME, "fb.1.1234.fbcTest.");
     requestCookieMap.put(Constants.FBP_COOKIE_NAME, "fb.2.3456.fbpTest.balabalaa");
     builder.processRequest("localhost", null, this.requestCookieMap);
     String fbc = builder.getFbc();
     String fbp = builder.getFbp();
-    assertThat(fbc).isEqualTo("fb.1.1234.fbcTest." + APPENDIX_NO_CHANGE);
+    assertThat(fbc).isNull();
     assertTrue(fbp.matches(String.format("^fb\\.0\\.[0-9]+\\.[0-9]+\\.%s$", APPENDIX_NET_NEW)));
   }
 

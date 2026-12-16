@@ -10,12 +10,13 @@ package com.facebook.capi.sdk.utils;
 import com.facebook.capi.sdk.model.Constants;
 import com.facebook.capi.sdk.model.CookieSetting;
 import com.facebook.capi.sdk.model.FbcParamConfig;
-import java.net.URI;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /** Util functions to help process and provide suggestions on the cookies */
 public class CookieUtils {
@@ -28,6 +29,8 @@ public class CookieUtils {
   private static final int LANGUAGE_TOKEN_INDEX = 0x03; // Java
   private static final int APPENDIX_LENGTH_V1 = 2;
   private static final int APPENDIX_LENGTH_V2 = 8;
+  private static final String FB_PREFIX = "fb";
+  private static final Pattern DIGITS = Pattern.compile("[0-9]+");
 
   private final String APPENDIX_NET_NEW;
   private final String APPENDIX_MODIFIED_NEW;
@@ -153,11 +156,20 @@ public class CookieUtils {
     if (cookieValue == null) {
       return null;
     }
-    // Validation check
-    String[] split = cookieValue.split("\\.");
+    // Validation check. -1 keeps trailing empty parts, so `fb.1.123.abc.` has an
+    // empty appendix and `fb.1.123.` an empty payload, as in the other SDKs.
+    String[] split = cookieValue.split("\\.", -1);
     int splitLength = split.length;
     if (splitLength < Constants.MIN_PAYLOAD_SPLIT_LENGTH
         || splitLength > Constants.MAX_PAYLOAD_WITH_LANGUAGE_TOKEN_LENGTH) {
+      return null;
+    }
+    // Invalid core structure, as in Client JS, PHP and Node:
+    // fb.<subdomain index>.<creation time>.<payload>
+    if (!FB_PREFIX.equals(split[0])
+        || !DIGITS.matcher(split[1]).matches()
+        || !DIGITS.matcher(split[2]).matches()
+        || split[3].isEmpty()) {
       return null;
     }
 
@@ -174,10 +186,7 @@ public class CookieUtils {
     }
 
     if (splitLength == Constants.MIN_PAYLOAD_SPLIT_LENGTH) {
-      // In Java, trailing delimiters will be ignored.
-      // In case we have unexpected trailing extra dot.
-      boolean containExtralDot = cookieValue.endsWith(".");
-      String updatedCookie = cookieValue + (containExtralDot ? "" : ".") + this.APPENDIX_NO_CHANGE;
+      String updatedCookie = cookieValue + "." + this.APPENDIX_NO_CHANGE;
       updatedCookieMap.put(
           cookieName,
           new CookieSetting(
@@ -199,38 +208,48 @@ public class CookieUtils {
       return null;
     }
 
+    Map<String, List<String>> referrerQueries = parseReferrerQuery(referrer);
     StringBuilder newFbcPayload = new StringBuilder();
-    try {
-      for (FbcParamConfig config : this.fbcParamConfigs) {
-        if (queries != null && queries.containsKey(config.query)) {
-          buildParamConfigs(
-              newFbcPayload, config.query, config.prefix, queries.get(config.query)[0]);
-        } else if (referrer != null && !referrer.trim().isEmpty()) {
-          if (referrer.indexOf("://") == -1) {
-            referrer = "http://" + referrer;
-          }
-          URI referralUrl = new URI(referrer);
-          String queryString = referralUrl.getQuery();
-          if (queryString != null && !queryString.trim().isEmpty()) {
-            String[] queryPairs = queryString.split("&");
-            for (String queryPair : queryPairs) {
-              // 0 is key, 1 is value
-              String[] keyValue = queryPair.split("=");
-              if (config.query.equals(keyValue[0])) {
-                buildParamConfigs(newFbcPayload, config.query, config.prefix, keyValue[1]);
-              }
-            }
-          }
-        }
+    for (FbcParamConfig config : this.fbcParamConfigs) {
+      // Page URL first, then the referrer; an empty value counts as absent.
+      String[] pageValues = queries == null ? null : queries.get(config.query);
+      String value = firstNonEmpty(pageValues == null ? null : Arrays.asList(pageValues));
+      if (value == null) {
+        value = firstNonEmpty(referrerQueries.get(config.query));
       }
-    } catch (Exception e) {
-      System.err.println("Exception when handling referrer:" + e.getMessage());
+      if (value != null) {
+        buildParamConfigs(newFbcPayload, config.query, config.prefix, value);
+      }
     }
 
-    if (newFbcPayload.length() != 0) {
-      return newFbcPayload.toString();
+    // Client JS ignores click IDs longer than 500 characters.
+    if (newFbcPayload.length() == 0 || newFbcPayload.length() > Constants.MAX_CLICK_ID_LENGTH) {
+      return null;
     }
-    return null;
+    return newFbcPayload.toString();
+  }
+
+  /** The first value, if it is non-empty: Client JS reads only the first occurrence. */
+  private static String firstNonEmpty(List<String> values) {
+    if (values == null || values.isEmpty()) {
+      return null;
+    }
+    String first = values.get(0);
+    return first == null || first.isEmpty() ? null : first;
+  }
+
+  /**
+   * Query parameters of the referrer. Parsed by hand rather than with {@link java.net.URI}, which
+   * rejects characters browsers leave unescaped in a query (such as {@code |} and {@code ^}).
+   */
+  private static Map<String, List<String>> parseReferrerQuery(String referrer) {
+    int start = referrer == null ? -1 : referrer.indexOf('?');
+    if (start < 0) {
+      return Collections.emptyMap();
+    }
+    String query = referrer.substring(start + 1);
+    int hash = query.indexOf('#');
+    return RequestContextAdaptor.parseQueryString(hash < 0 ? query : query.substring(0, hash));
   }
 
   /**

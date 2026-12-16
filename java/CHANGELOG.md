@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Resolve ambiguous click-ID inputs the same way as Client JS, PHP and Node ([#45](https://github.com/facebook/capi-param-builder/issues/45)):
+  - A repeated referrer `fbclid` (`?fbclid=A&fbclid=B`) gives `A` instead of the concatenated click ID `AB`.
+  - Referrers with characters `java.net.URI` rejects but browsers send unescaped (such as `|`, `^`, `{`) no longer lose their `fbclid`.
+  - An empty page `fbclid` counts as absent, so the referrer's `fbclid` is used instead.
+  - The first `_fbc` cookie wins, both in the Cookie header and in Servlet `getCookies()` (it used to be the last). A header cookie that fails to decode is kept raw instead of being dropped or getting replacement characters.
+  - `_fbc` / `_fbp` cookies must have the `fb.<digits>.<digits>.<payload>` structure. `fb.1.123.abc.` (trailing dot) is now rejected instead of being treated as a cookie without an appendix.
+  - Click IDs longer than 500 characters are ignored.
+  - An `fbclid` with a malformed percent-escape or invalid UTF-8 is ignored instead of being decoded with replacement characters.
+  - The Spring Boot examples use `processRequestFromContext`. They copied cookies into a `HashMap`, where the last same-name cookie won.
+
 ## v1.3.0
 - Adding support for taking request context as input to the SDK.
 - Adding support to get referrer url and event source url from the SDK.
