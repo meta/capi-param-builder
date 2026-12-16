@@ -67,11 +67,27 @@ class RequestContextAdaptor
   end
   private_class_method :resolve_env
 
+  MALFORMED_ESCAPE = /%(?![0-9A-Fa-f]{2})/
+
+  # Like CGI.parse: every value of a repeated key is kept in order. A value
+  # with a malformed escape or invalid UTF-8 becomes "" (as Client JS
+  # decodeURIComponent() treats it) instead of being decoded leniently.
   def self.parse_query_string(query_string)
     return {} if query_string.nil? || query_string.to_s.empty?
-    CGI.parse(query_string.to_s)
+    query_string.to_s.split('&').each_with_object({}) do |pair, params|
+      raw_key, raw_value = pair.split('=', 2)
+      key = CGI.unescape(raw_key.to_s)
+      next if key.empty?
+      (params[key] ||= []) << strict_unescape(raw_value.to_s)
+    end
   end
-  private_class_method :parse_query_string
+
+  def self.strict_unescape(raw)
+    return '' if MALFORMED_ESCAPE.match?(raw)
+    value = CGI.unescape(raw).force_encoding(Encoding::UTF_8)
+    value.valid_encoding? ? value : ''
+  end
+  private_class_method :strict_unescape
 
   def self.parse_cookie_header(raw_cookie)
     return {} if raw_cookie.nil? || raw_cookie.to_s.empty?
@@ -79,7 +95,9 @@ class RequestContextAdaptor
       parts = pair.split('=', 2)
       next unless parts.size == 2
       key = parts[0].strip
-      next if key.empty?
+      # First occurrence wins, as in Client JS and the browser's own ordering
+      # of same-name cookies (most specific Path, then oldest, first).
+      next if key.empty? || hash.key?(key)
       begin
         hash[key] = percent_decode(parts[1].strip)
       rescue StandardError
@@ -96,15 +114,17 @@ class RequestContextAdaptor
   #
   # Operates on a BINARY copy first so that gsub-ing ASCII-8BIT bytes (from
   # `pack("H2")`) into a string that already carries UTF-8 multi-byte
-  # characters does not raise `Encoding::CompatibilityError`. After decoding
-  # we relabel as UTF-8 and `scrub` any invalid byte sequences (e.g. lone
-  # `%FF`) so downstream JSON / logging / hashing does not choke on
-  # invalid UTF-8.
+  # characters does not raise `Encoding::CompatibilityError`. If the decoded
+  # bytes are not valid UTF-8 (e.g. a lone `%FF`), the raw value is kept, as
+  # Client JS reads it, instead of a value with replacement characters; any
+  # invalid raw bytes are scrubbed so JSON / logging / hashing do not choke.
   def self.percent_decode(value)
-    value.to_s.b
-         .gsub(/%([0-9a-fA-F]{2})/) { [Regexp.last_match(1)].pack('H2') }
-         .force_encoding(Encoding::UTF_8)
-         .scrub
+    raw = value.to_s
+    decoded = raw.b
+                 .gsub(/%([0-9a-fA-F]{2})/) { [Regexp.last_match(1)].pack('H2') }
+                 .force_encoding(Encoding::UTF_8)
+    return decoded if decoded.valid_encoding?
+    raw.dup.force_encoding(Encoding::UTF_8).scrub
   end
   private_class_method :percent_decode
 

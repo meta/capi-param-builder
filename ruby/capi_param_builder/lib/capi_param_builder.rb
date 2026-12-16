@@ -11,7 +11,6 @@ require_relative 'model/plain_data_object'
 require_relative 'util/request_context_adaptor'
 require_relative 'release_config'
 require 'set'
-require 'uri'
 require 'cgi'
 require 'base64'
 
@@ -23,6 +22,9 @@ class ParamBuilder
   SUPPORTED_LANGUAGE_TOKENS = ["AQ", "Ag", "Aw", "BA", "BQ", "Bg"]
   MIN_PAYLOAD_SPLIT_LENGTH = 4
   MAX_PAYLOAD_WITH_LANGUAGE_TOKEN_LENGTH = 5
+  MAX_CLICK_ID_LENGTH = 500
+  FB_PREFIX = "fb"
+  DIGITS_REGEX = /\A[0-9]+\z/
   IPV4_REGEX = /\A(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\z/
   IPV6_REGEX = /\A(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}\z|\A(?:[0-9a-fA-F]{1,4}:){1,7}:\z|\A(?:[0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}\z|\A(?:[0-9a-fA-F]{1,4}:){1,5}(?::[0-9a-fA-F]{1,4}){1,2}\z|\A(?:[0-9a-fA-F]{1,4}:){1,4}(?::[0-9a-fA-F]{1,4}){1,3}\z|\A(?:[0-9a-fA-F]{1,4}:){1,3}(?::[0-9a-fA-F]{1,4}){1,4}\z|\A(?:[0-9a-fA-F]{1,4}:){1,2}(?::[0-9a-fA-F]{1,4}){1,5}\z|\A[0-9a-fA-F]{1,4}:(?::[0-9a-fA-F]{1,4}){1,6}\z|\A:(?::[0-9a-fA-F]{1,4}){1,7}\z|\A::\z|\A(?:[0-9a-fA-F]{1,4}:){6}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\z/
   # Appendix constants
@@ -104,9 +106,17 @@ class ParamBuilder
       return nil
     end
     cookie_value = cookies[cookie_name]
-    parts = cookie_value.split(/\./)
+    return nil unless cookie_value.is_a?(String)
+    # -1 keeps trailing empty parts, so `fb.1.123.abc.` has an empty appendix.
+    parts = cookie_value.split(".", -1)
     if parts.size < MIN_PAYLOAD_SPLIT_LENGTH || \
       parts.size > MAX_PAYLOAD_WITH_LANGUAGE_TOKEN_LENGTH
+      return nil
+    end
+    # Invalid core structure, as in Client JS, PHP and Node:
+    # fb.<subdomain index>.<creation time>.<payload>
+    if parts[0] != FB_PREFIX || !DIGITS_REGEX.match?(parts[1]) || \
+      !DIGITS_REGEX.match?(parts[2]) || parts[3].empty?
       return nil
     end
     if parts.size == MAX_PAYLOAD_WITH_LANGUAGE_TOKEN_LENGTH
@@ -147,33 +157,50 @@ class ParamBuilder
       "#{existing_payload}#{separator}#{new_segment}" : new_segment
   end
 
+  # The first value of `key` if it is a non-empty, valid UTF-8 String, as
+  # Client JS reads it. Accepts any Hash-like container, including Rails
+  # ActionController::Parameters (not a Hash since Rails 5). A nested value
+  # from Rack's `fbclid[0]=B` is ignored.
+  private def first_query_value(queries, key)
+    return nil unless queries.respond_to?(:key?) && queries.respond_to?(:[])
+    value = queries[key]
+    value = value.first if value.is_a?(Array)
+    return nil unless value.is_a?(String) && !value.empty?
+    utf8 = value.dup.force_encoding(Encoding::UTF_8)
+    utf8.valid_encoding? ? utf8 : nil
+  end
+
+  # Length in UTF-16 code units, as Client JS's `String.length` counts it.
+  private def utf16_length(value)
+    value.encode(Encoding::UTF_16LE).bytesize / 2
+  end
+
+  # Same parsing as the request's own query string. Not URI.parse, which
+  # raises on characters browsers can leave unescaped.
+  private def parse_referer_query(referer)
+    return {} unless referer.is_a?(String)
+    start = referer.index("?")
+    return {} if start.nil?
+    RequestContextAdaptor.parse_query_string(
+      referer[(start + 1)..].split("#", 2).first.to_s)
+  end
+
   private def get_new_fbc_payload_from_url(queries, referer=nil)
-    # Get query params from referer
-    if !referer.nil?
-      referer_uri = URI.parse(referer)
-      if !referer_uri.query.nil?
-        referer_query_params = CGI.parse(referer_uri.query)
-      end
-    end
+    referer_query_params = parse_referer_query(referer)
     # Get the new fbc payload
     new_fbc_payload = nil
     @fbc_params_configs.each do |config|
-      if !queries.nil? && queries.has_key?(config.query)
-        query_value = queries[config.query]
-        if query_value.is_a?(Array)
-          query_value = queries[config.query][0]
-        end
-        new_fbc_payload = build_param_configs(
-          new_fbc_payload, config.query, config.prefix, query_value)
-      elsif !referer_query_params.nil? && \
-        referer_query_params.has_key?(config.query)
-          query_value = referer_query_params[config.query]
-          if query_value.is_a?(Array)
-            query_value = referer_query_params[config.query][0]
-          end
-          new_fbc_payload = build_param_configs(
-            new_fbc_payload, config.query, config.prefix, query_value)
-      end
+      # Page URL first, then the referer; an empty value counts as absent.
+      query_value = first_query_value(queries, config.query) ||
+        first_query_value(referer_query_params, config.query)
+      next if query_value.nil?
+      new_fbc_payload = build_param_configs(
+        new_fbc_payload, config.query, config.prefix, query_value)
+    end
+    # Client JS ignores click IDs longer than 500 characters.
+    if new_fbc_payload.nil? || new_fbc_payload.empty? || \
+      utf16_length(new_fbc_payload) > MAX_CLICK_ID_LENGTH
+      return nil
     end
     return new_fbc_payload
   end

@@ -26,12 +26,11 @@ get '/' do
     # Option 3: leave input params empty. We'll return domain as one level down from your input host.
     # Not recommended. This may miss some accuracy.
     # builder = ParamBuilder.new()
-    # get list of cookies to be saved
-    cookies_to_be_updated = builder.process_request(
-        request.host, # current host name
-        params, # query params as hash type
-        request.cookies, # current cookies as hash type
-        request.referer) # optional current referer
+    # get list of cookies to be saved. process_request_from_context reads the
+    # raw query string and Cookie header, so a repeated fbclid or _fbc
+    # resolves to the first value, as in Client JS. Sinatra's `params` and
+    # `request.cookies` have already kept the last one.
+    cookies_to_be_updated = builder.process_request_from_context(request)
     # Save cookies
     for cookie in cookies_to_be_updated do
         response.set_cookie(

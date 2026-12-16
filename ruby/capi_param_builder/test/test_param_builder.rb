@@ -472,6 +472,154 @@ class TestParamBuilder < Minitest::Test
         assert_equal("127.0.0.1", host_name)
     end
 
+    # Issue #45: resolve the same inputs as Client JS, PHP and Node.
+
+    def test_rejects_fbc_cookie_with_malformed_structure
+        [
+            "xx.1.123.abc",
+            "fb.a.b.abc",
+            "fb.1x.123.abc",
+            "fb.-1.123abc.abc",
+            "fb.1.123..AQ",
+            "fb.1.123.abc.",
+            "fb.1.123.",
+        ].each do |fbc|
+            builder = ParamBuilder.new()
+            builder.process_request("walmart.com", {}, { "_fbc" => fbc })
+            assert_nil(builder.get_fbc(), fbc)
+        end
+    end
+
+    def test_empty_fbclid_is_not_a_click_id
+        [
+            { "fbclid" => [""] },
+            { "fbclid" => ["", "B"] },
+            { "fbclid" => [] },
+            { "fbclid" => "" },
+            { "fbclid" => { "0" => "B" } },
+        ].each do |queries|
+            builder = ParamBuilder.new()
+            cookies = builder.process_request("walmart.com", queries, {})
+            assert_nil(builder.get_fbc(), queries.inspect)
+            assert_equal(["_fbp"], cookies.map(&:name))
+        end
+    end
+
+    def test_empty_page_fbclid_falls_back_to_referer
+        builder = ParamBuilder.new()
+        builder.process_request(
+            "walmart.com", { "fbclid" => [""] }, {}, "https://walmart.com/?fbclid=REF")
+        assert(builder.get_fbc().end_with?(".REF.#{APPENDIX_NET_NEW}"))
+    end
+
+    def test_referer_uses_first_fbclid_even_when_empty
+        builder = ParamBuilder.new()
+        builder.process_request(
+            "walmart.com", {}, {}, "https://walmart.com/?fbclid=&fbclid=RB")
+        assert_nil(builder.get_fbc())
+
+        builder.process_request(
+            "walmart.com", {}, {}, "https://walmart.com/?fbclid=RA&fbclid=RB")
+        assert(builder.get_fbc().end_with?(".RA.#{APPENDIX_NET_NEW}"))
+    end
+
+    def test_ignores_click_id_longer_than_500_characters
+        builder = ParamBuilder.new()
+        builder.process_request("walmart.com", { "fbclid" => ["a" * 501] }, {})
+        assert_nil(builder.get_fbc())
+
+        builder.process_request(
+            "walmart.com", {}, {}, "https://walmart.com/?fbclid=" + "r" * 501)
+        assert_nil(builder.get_fbc())
+
+        existing = "fb.1.123.abc.#{APPENDIX_NO_CHANGE}"
+        builder.process_request(
+            "walmart.com", { "fbclid" => ["a" * 501] }, { "_fbc" => existing })
+        assert_equal(existing, builder.get_fbc())
+
+        builder.process_request("walmart.com", { "fbclid" => ["a" * 500] }, {})
+        assert(builder.get_fbc().end_with?(".#{"a" * 500}.#{APPENDIX_NET_NEW}"))
+    end
+
+    def test_malformed_referer_does_not_raise
+        ["not a url", "http://[bad", "https://walmart.com/#fbclid=REF"].each do |referer|
+            builder = ParamBuilder.new()
+            builder.process_request("walmart.com", {}, {}, referer)
+            assert_nil(builder.get_fbc(), referer)
+            refute_nil(builder.get_fbp(), referer)
+        end
+        [
+            "https://walmart.com/my page?fbclid=REF",
+            "https://walmart.com/p?x=a|b{c}^d`e&fbclid=REF#frag",
+        ].each do |referer|
+            builder = ParamBuilder.new()
+            builder.process_request("walmart.com", {}, {}, referer)
+            assert(builder.get_fbc().end_with?(".REF.#{APPENDIX_NET_NEW}"), referer)
+        end
+    end
+
+    def test_undecodable_fbclid_is_ignored
+        ["fbclid=%E0%A4%A", "fbclid=%ZZ&fbclid=B"].each do |query|
+            builder = ParamBuilder.new()
+            builder.process_request_from_context(
+                { "HTTP_HOST" => "walmart.com", "QUERY_STRING" => query })
+            assert_nil(builder.get_fbc(), query)
+        end
+        builder = ParamBuilder.new()
+        builder.process_request(
+            "walmart.com", {}, {}, "https://walmart.com/?fbclid=%E0%A4&fbclid=B")
+        assert_nil(builder.get_fbc())
+    end
+
+    # Rails' ActionController::Parameters is not a Hash since Rails 5.
+    class HashLikeParams
+        def initialize(hash)
+            @hash = hash
+        end
+
+        def [](key)
+            @hash[key.to_s]
+        end
+
+        def key?(key)
+            @hash.key?(key.to_s)
+        end
+        alias has_key? key?
+    end
+
+    def test_accepts_hash_like_params
+        builder = ParamBuilder.new()
+        builder.process_request(
+            "walmart.com", HashLikeParams.new({ "fbclid" => "RAILS" }), {})
+        assert(builder.get_fbc().end_with?(".RAILS.#{APPENDIX_NET_NEW}"))
+
+        ["not a hash", ["fbclid", "A"], 42].each do |queries|
+            builder = ParamBuilder.new()
+            builder.process_request("walmart.com", queries, {})
+            assert_nil(builder.get_fbc(), queries.inspect)
+        end
+    end
+
+    def test_invalid_utf8_fbclid_is_ignored
+        builder = ParamBuilder.new()
+        builder.process_request(
+            "walmart.com", { "fbclid" => ["\xE0\xA4".b] }, {})
+        assert_nil(builder.get_fbc())
+        builder.process_request(
+            "walmart.com", { "fbclid" => "\xE0\xA4".dup.force_encoding("UTF-8") }, {})
+        assert_nil(builder.get_fbc())
+    end
+
+    def test_click_id_length_is_counted_in_utf16_units
+        builder = ParamBuilder.new()
+        # 200 CJK characters: 200 UTF-16 units, kept by Client JS.
+        builder.process_request("walmart.com", { "fbclid" => ["\u65E5" * 200] }, {})
+        refute_nil(builder.get_fbc())
+        # 300 emoji: 600 UTF-16 units, ignored by Client JS.
+        builder.process_request("walmart.com", { "fbclid" => ["\u{1F600}" * 300] }, {})
+        assert_nil(builder.get_fbc())
+    end
+
     def assert_contains(expected_substring, string)
         assert string.include?(expected_substring)
     end

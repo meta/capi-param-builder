@@ -134,6 +134,12 @@ class TestRequestContextAdaptorRackEnv < Minitest::Test
     assert_equal(['test@example.com'], result.query_params['email'])
   end
 
+  def test_extract_query_params_undecodable_value_keeps_position
+    env = { 'QUERY_STRING' => 'fbclid=%ZZ&fbclid=%E0%A4&fbclid=a+b%2D' }
+    result = RequestContextAdaptor.extract(env)
+    assert_equal(['', '', 'a b-'], result.query_params['fbclid'])
+  end
+
   def test_extract_query_params_repeated_keys_preserved
     env = { 'QUERY_STRING' => 'tag=a&tag=b&tag=c' }
     result = RequestContextAdaptor.extract(env)
@@ -153,6 +159,25 @@ class TestRequestContextAdaptorRackEnv < Minitest::Test
     }
     result = RequestContextAdaptor.extract(env)
     assert_equal({ 'cookie1' => 'value1', 'cookie2' => 'value2' }, result.cookies)
+  end
+
+  # Issue #45: Client JS and the other SDKs use the first `_fbc`.
+  def test_extract_cookies_repeated_name_keeps_first
+    env = {
+      'HTTP_HOST' => 'example.com',
+      'HTTP_COOKIE' => '_fbc=fb.1.1700000000000.AAA; _fbc=fb.1.1700000001000.BBB'
+    }
+    result = RequestContextAdaptor.extract(env)
+    assert_equal('fb.1.1700000000000.AAA', result.cookies['_fbc'])
+  end
+
+  def test_extract_cookies_undecodable_first_value_is_kept_raw
+    env = {
+      'HTTP_HOST' => 'example.com',
+      'HTTP_COOKIE' => '_fbc=fb.1.123.A%E0; _fbc=fb.1.123.BBB'
+    }
+    result = RequestContextAdaptor.extract(env)
+    assert_equal('fb.1.123.A%E0', result.cookies['_fbc'])
   end
 
   def test_extract_cookies_with_url_encoded_values
