@@ -498,6 +498,34 @@ final class ParamBuilderTest extends TestCase
         );
     }
 
+    public function testProcessRequestWithoutCtypeExtension()
+    {
+        // composer.json does not require ext-ctype, and builds such as
+        // Alpine's php83 or `php -n` run without it. Disable its functions
+        // in a child process.
+        $ctype = 'ctype_alnum,ctype_alpha,ctype_cntrl,ctype_digit,'
+            . 'ctype_graph,ctype_lower,ctype_print,ctype_punct,ctype_space,'
+            . 'ctype_upper,ctype_xdigit';
+        $script = 'require '
+            . var_export(__DIR__ . '/../src/ParamBuilder.php', true) . ';'
+            . '$builder = new FacebookAds\ParamBuilder();'
+            . '$builder->processRequest("a.b.walmart.com:8080", array(),'
+            . ' array("_fbc" => "fb.1.123.abc", "_fbp" => "fb.1.456.def"));'
+            . 'echo $builder->getFbc(), " ", $builder->getFbp();';
+        exec(
+            escapeshellarg(PHP_BINARY) . ' -d disable_functions=' . $ctype
+                . ' -r ' . escapeshellarg($script) . ' 2>&1',
+            $output,
+            $status
+        );
+        $this->assertSame(0, $status, implode("\n", $output));
+        $this->assertSame(
+            'fb.1.123.abc.' . $this->appendix_no_change
+                . ' fb.1.456.def.' . $this->appendix_no_change,
+            implode("\n", $output)
+        );
+    }
+
     public function testProcessRequestWithExistingCookie()
     {
         $builder = new ParamBuilder();

@@ -34,8 +34,8 @@ final class PixelCookieUtil
         }
         if (
             $slices[0] !== FB_PREFIX
-            || !ctype_digit($slices[1])
-            || !ctype_digit($slices[2])
+            || !preg_match('/^[0-9]+$/D', $slices[1])
+            || !preg_match('/^[0-9]+$/D', $slices[2])
             || $slices[MIN_PAYLOAD_SPLIT_LENGTH - 1] === ''
         ) {
             return false;
