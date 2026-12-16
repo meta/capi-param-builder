@@ -625,7 +625,7 @@ class TestParamBuilder < Minitest::Test
     end
 
     def test_malformed_referer_does_not_raise
-        ["not a url", "http://[bad", "https://walmart.com/#fbclid=REF"].each do |referer|
+        ["not a url", "http://[bad"].each do |referer|
             builder = ParamBuilder.new()
             builder.process_request("walmart.com", {}, {}, referer)
             assert_nil(builder.get_fbc(), referer)
@@ -634,11 +634,71 @@ class TestParamBuilder < Minitest::Test
         [
             "https://walmart.com/my page?fbclid=REF",
             "https://walmart.com/p?x=a|b{c}^d`e&fbclid=REF#frag",
+            "https://walmart.com/#fbclid=REF",
         ].each do |referer|
             builder = ParamBuilder.new()
             builder.process_request("walmart.com", {}, {}, referer)
             assert(builder.get_fbc().end_with?(".REF.#{APPENDIX_NET_NEW}"), referer)
         end
+    end
+
+    # Client JS takes the first `fbclid` after any `?`, `#` or `&`.
+    def test_referer_click_id_is_read_as_client_js_reads_it
+        [
+            ["https://x.com/?a=1?fbclid=Q", "Q"],
+            ["https://x.com/#/p?fbclid=HASH", "HASH"],
+            ["https://x.com/?a=1#/p?fbclid=HASH", "HASH"],
+            ["https://x.com/?a=1#fbclid=HASH", "HASH"],
+            ["https://x.com/?fbclid=Q#/p?fbclid=HASH", "Q"],
+            ["https://x.com/#/p?fbclid=", nil],
+            ["https://x.com/?fbclid=#/p?fbclid=HASH", nil],
+            ["https://x.com/?fbclidx=1#fbclid=HASH", "HASH"],
+            ["https://x.com/#/p?xfbclid=HASH", nil],
+            ["https://x.com:bad/?fbclid=Q", "Q"],
+        ].each do |referer, click_id|
+            builder = ParamBuilder.new()
+            builder.process_request("x.com", {}, {}, referer)
+            if click_id.nil?
+                assert_nil(builder.get_fbc(), referer)
+            else
+                assert(builder.get_fbc().end_with?(
+                    ".#{click_id}.#{APPENDIX_NET_NEW}"), referer)
+            end
+        end
+    end
+
+    def test_long_referer_is_read_in_linear_time
+        [
+            "https://x.com/" + "?" * 65536 + "fbclid=Q",
+            "https://x.com/" + "?=" * 32768 + "&fbclid=Q",
+            "https://x.com/" + "&%" * 32768 + "&fbclid=Q",
+        ].each do |referer|
+            builder = ParamBuilder.new()
+            start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+            builder.process_request("x.com", {}, {}, referer)
+            assert_operator(
+                Process.clock_gettime(Process::CLOCK_MONOTONIC) - start, :<, 1.0)
+            assert(builder.get_fbc().end_with?(".Q.#{APPENDIX_NET_NEW}"))
+        end
+    end
+
+    # The PHP SDK strips a fully qualified host's trailing dot first.
+    def test_trailing_dot_host_gets_the_cookie_domain_of_the_host_without_it
+        [
+            ["example.co.uk.", "example.co.uk", "2"],
+            ["example.com.", "example.com", "1"],
+            ["www.example.com.", "www.example.com", "2"],
+            ["www.example.com..:443", "www.example.com", "2"],
+            [".", "", "0"],
+        ].each do |host, domain, index|
+            builder = ParamBuilder.new()
+            cookies = builder.process_request(host, {}, {})
+            assert_equal([domain], cookies.map(&:domain), host)
+            assert_equal(index, builder.get_fbp().split(".")[1], host)
+        end
+        builder = ParamBuilder.new(["example.co.uk."])
+        cookies = builder.process_request("x.y.example.co.uk.", {}, {})
+        assert_equal(["example.co.uk"], cookies.map(&:domain))
     end
 
     def test_undecodable_fbclid_is_ignored

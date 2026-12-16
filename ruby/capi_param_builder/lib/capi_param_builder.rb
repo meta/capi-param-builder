@@ -55,8 +55,8 @@ class ParamBuilder
     if input.is_a?(Array)
       @domain_list = []
       input.each do |domain_item|
-        @domain_list.push(
-          extract_host_from_http_host(to_valid_utf8(domain_item).downcase))
+        @domain_list.push(strip_trailing_dots(
+          extract_host_from_http_host(to_valid_utf8(domain_item).downcase)))
       end
     elsif input.is_a?(EtldPlusOneResolver)
       @etld_plus_one_resolver = input
@@ -111,6 +111,9 @@ class ParamBuilder
     end
     cookie_value = cookies[cookie_name]
     return nil unless PixelCookie.well_formed?(cookie_value)
+    # Return the UTF-8 copy well_formed? checked, not a BINARY original.
+    cookie_value = cookie_value.dup.force_encoding(Encoding::UTF_8) unless
+      cookie_value.encoding == Encoding::UTF_8
     parts = cookie_value.split(".", -1)
     # Append language token if not present
     if parts.size == MIN_PAYLOAD_SPLIT_LENGTH
@@ -157,25 +160,18 @@ class ParamBuilder
     value if !value.nil? && CLICK_ID_REGEX.match?(value)
   end
 
-  # Same parsing as the request's own query string. Not URI.parse, which
-  # raises on characters browsers can leave unescaped.
-  private def parse_referer_query(referer)
-    return {} unless referer.is_a?(String)
-    start = referer.index("?")
-    return {} if start.nil?
-    RequestContextAdaptor.parse_query_string(
-      referer[(start + 1)..].split("#", 2).first.to_s)
-  end
-
   private def get_new_fbc_payload_from_url(queries, referer=nil)
-    referer_query_params = parse_referer_query(referer)
     # Get the new fbc payload
     new_fbc_payload = nil
     @fbc_params_configs.each do |config|
-      # Page URL first, then the referer. A value outside the Meta Pixel's
-      # character set counts as absent, as an empty one does.
+      # Page URL first, then the referer, read as Client JS reads it (not
+      # URI.parse, which raises on characters browsers can leave unescaped).
+      # A value outside the Meta Pixel's character set counts as absent, as
+      # an empty one does.
+      referer_param =
+        RequestContextAdaptor.first_url_param(referer, config.query)
       query_value = valid_click_id(first_query_value(queries, config.query)) ||
-        valid_click_id(first_query_value(referer_query_params, config.query))
+        valid_click_id(first_query_value(referer_param, config.query))
       next if query_value.nil?
       new_fbc_payload = build_param_configs(
         new_fbc_payload, config.query, config.prefix, query_value)
@@ -310,12 +306,14 @@ class ParamBuilder
         @sub_domain_index = 0
         return
       end
+      # `example.co.uk.` is the same site as `example.co.uk`.
+      host_name = strip_trailing_dots(host_name)
       if is_ip_address(host_name)
         @etld_plus_one = maybe_bracket_ipv6(host_name)
         @sub_domain_index = 0
       else
         @etld_plus_one = get_etld_plus_one(host_name, resolver_host)
-        @sub_domain_index = @etld_plus_one.split(".").size - 1
+        @sub_domain_index = [@etld_plus_one.split(".").size - 1, 0].max
       end
     end
   end
@@ -346,6 +344,11 @@ class ParamBuilder
     return host
   end
 
+  private def strip_trailing_dots(host)
+    last = host.rindex(/[^.]/)
+    last.nil? ? host[0, 0] : host[0..last]
+  end
+
   private def is_ip_address(hostname)
     is_ipv4 = IPV4_REGEX.match(hostname)
     if !is_ipv4.nil?
@@ -365,7 +368,7 @@ class ParamBuilder
   private def get_etld_plus_one(host_name, resolver_host)
     if !@etld_plus_one_resolver.nil?
       return to_valid_utf8(@etld_plus_one_resolver.resolve(
-        extract_host_from_http_host(resolver_host)))
+        strip_trailing_dots(extract_host_from_http_host(resolver_host))))
     elsif !@domain_list.nil?
         @domain_list.each do |domain|
           normalized_host_name = host_name.downcase

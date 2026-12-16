@@ -22,6 +22,11 @@ All notable changes to this project will be documented in this file.
 - Invalid UTF-8 in the Host, Referer or request URI is replaced with U+FFFD, so the app's `JSON.generate` of the results no longer raises and loses the event. An `_fbc` / `_fbp` with invalid UTF-8 passed to `process_request` is ignored instead of raising `ArgumentError`.
 - An absolute-form `REQUEST_URI` (`http://host/path?q`, as WEBrick sets it) no longer duplicates the scheme and host in the event source URL.
 - A Host header that holds only a port (`:80`, `[]:443`) now uses subdomain index 0 and sets no cookie domain.
+- `;` no longer separates query parameters, in the request URL or the Referer, as in Client JS and the other server SDKs: `?utm=1;fbclid=X` has no click ID. Ruby's `CGI.parse` split on `;` too.
+- A Referer whose query string sits in a hash route (`https://x.com/#/p?fbclid=X`) now gives the click ID, as Client JS reads it.
+- The referer's `fbclid` is the first one after any `?`, `#` or `&`, as Client JS reads it, so `https://x.com/?a=1?fbclid=X` (a malformed URL browsers do send) and `https://x.com/#fbclid=X` now give the click ID too. The scan is linear in the Referer's length.
+- A Host with a trailing dot (`example.co.uk.`) is read without it, as the PHP SDK reads it, and so is a domain list entry. Before, `example.co.uk.` got the cookie domain `co.uk.`, which browsers reject, so a new `_fbp` was minted on every request, and a Host of `.` gave the malformed `fb.-1.…` `_fbp`.
+- `get_fbc` and `get_fbp` return UTF-8, like the other returned values, when the `_fbc` / `_fbp` passed to `process_request` is a BINARY string. A non-ASCII value used to come back as ASCII-8BIT.
 
 ## v1.3.0
 - Adding support for taking request context as input to the SDK.

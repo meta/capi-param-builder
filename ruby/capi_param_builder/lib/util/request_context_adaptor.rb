@@ -5,6 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 
 require 'cgi'
+require 'strscan'
 require_relative '../model/plain_data_object'
 require_relative 'pixel_cookie'
 
@@ -82,6 +83,27 @@ class RequestContextAdaptor
       next if key.empty?
       (params[key] ||= []) << strict_unescape(raw_value.to_s)
     end
+  end
+
+  URL_KEY = /[?#&]([^?#&=]*)(=?)/
+
+  # The first `name` parameter Client JS would read from a full URL, as
+  # { name => [value] }, or {}: a parameter starts after any `?`, `#` or `&`,
+  # so a hash route (`#/p?fbclid=X`) and `?a=1?fbclid=X` count. A key runs to
+  # `=`, `&`, `#` or the end; one that runs into a `?` holds that `?`. Keys
+  # and values decode as in parse_query_string. Linear in the URL length.
+  def self.first_url_param(url, name)
+    return {} unless url.is_a?(String)
+    scanner = StringScanner.new(url)
+    while scanner.scan_until(URL_KEY)
+      raw_key = scanner[1]
+      has_value = scanner[2] == '='
+      next if !has_value && scanner.peek(1) == '?'
+      next unless parse_query_string(raw_key).key?(name)
+      return parse_query_string(raw_key) unless has_value
+      return parse_query_string("#{raw_key}=#{scanner.scan(/[^&#]*/)}")
+    end
+    {}
   end
 
   def self.strict_unescape(raw)

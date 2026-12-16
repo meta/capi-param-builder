@@ -502,6 +502,21 @@ class TestInvalidUtf8Input < Minitest::Test
     end
   end
 
+  def test_binary_cookies_come_back_as_utf8
+    builder = ParamBuilder.new(["example.com"])
+    builder.process_request(
+      "shop.example.com", {},
+      { "_fbc" => "fb.1.1700000000000.\xC3\xA9.AQ".b,
+        "_fbp" => "fb.1.1700000000000.123".b }
+    )
+    assert_equal("fb.1.1700000000000.é.AQ", builder.get_fbc)
+    assert_equal(
+      "fb.1.1700000000000.123.#{APPENDIX_NO_CHANGE_V1_0_1}", builder.get_fbp)
+    [builder.get_fbc, builder.get_fbp].each do |value|
+      assert_equal(Encoding::UTF_8, value.encoding)
+    end
+  end
+
   def test_cookie_with_invalid_utf8_passed_by_hand_is_rejected
     builder = ParamBuilder.new(["example.com"])
     cookies = builder.process_request(
