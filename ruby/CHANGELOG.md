@@ -9,10 +9,13 @@ All notable changes to this project will be documented in this file.
   - The first `_fbc` cookie in the Cookie header wins (it used to be the last). A cookie value that does not decode to valid UTF-8 is kept raw, as Client JS reads it, instead of having its bytes replaced.
   - `_fbc` / `_fbp` cookies must have the `fb.<digits>.<digits>.<payload>` structure. Trailing dots are no longer dropped before the check.
   - Nested values (from Rack's `fbclid[0]=…`) passed to `process_request` are ignored. Any Hash-like container is still accepted, including Rails `ActionController::Parameters`.
-  - Click IDs longer than 500 UTF-16 code units (as Client JS counts them) are ignored.
   - An `fbclid` with a malformed percent-escape or invalid UTF-8 is ignored. Before, the FBC could carry invalid UTF-8, which `JSON.generate` rejects.
   - A malformed Referer header no longer raises `URI::InvalidURIError`.
   - The example app uses `process_request_from_context`. Sinatra's `params` and `request.cookies` keep the last of repeated values.
+- Apply the Meta Pixel's click-ID rules, which Client JS also follows ([#45](https://github.com/facebook/capi-param-builder/issues/45)):
+  - A click ID counts only if it is made of letters, digits, `_`, `.`, `~` and `-`. Any other value is ignored, and the referer's `fbclid` is used instead.
+  - Dots in a click ID are stored as `__DOT__`, as the Pixel stores them, so the Pixel and the SDK no longer see different click IDs in the same `_fbc`.
+  - For a click ID longer than 500 characters, there is no FBC at all: `get_fbc` returns `nil`, even when an `_fbc` cookie exists, and no `_fbc` cookie is set.
 
 ## v1.3.0
 - Adding support for taking request context as input to the SDK.

@@ -25,6 +25,9 @@ class ParamBuilder
   MAX_CLICK_ID_LENGTH = 500
   FB_PREFIX = "fb"
   DIGITS_REGEX = /\A[0-9]+\z/
+  # The Meta Pixel and Client JS take a click ID only if it matches this pattern.
+  CLICK_ID_REGEX = /\A[A-Za-z0-9_.~-]+\z/
+  DOT_ESCAPE = "__DOT__"
   IPV4_REGEX = /\A(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\z/
   IPV6_REGEX = /\A(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}\z|\A(?:[0-9a-fA-F]{1,4}:){1,7}:\z|\A(?:[0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}\z|\A(?:[0-9a-fA-F]{1,4}:){1,5}(?::[0-9a-fA-F]{1,4}){1,2}\z|\A(?:[0-9a-fA-F]{1,4}:){1,4}(?::[0-9a-fA-F]{1,4}){1,3}\z|\A(?:[0-9a-fA-F]{1,4}:){1,3}(?::[0-9a-fA-F]{1,4}){1,4}\z|\A(?:[0-9a-fA-F]{1,4}:){1,2}(?::[0-9a-fA-F]{1,4}){1,5}\z|\A[0-9a-fA-F]{1,4}:(?::[0-9a-fA-F]{1,4}){1,6}\z|\A:(?::[0-9a-fA-F]{1,4}){1,7}\z|\A::\z|\A(?:[0-9a-fA-F]{1,4}:){6}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\z/
   # Appendix constants
@@ -170,9 +173,8 @@ class ParamBuilder
     utf8.valid_encoding? ? utf8 : nil
   end
 
-  # Length in UTF-16 code units, as Client JS's `String.length` counts it.
-  private def utf16_length(value)
-    value.encode(Encoding::UTF_16LE).bytesize / 2
+  private def valid_click_id(value)
+    value if !value.nil? && CLICK_ID_REGEX.match?(value)
   end
 
   # Same parsing as the request's own query string. Not URI.parse, which
@@ -190,17 +192,13 @@ class ParamBuilder
     # Get the new fbc payload
     new_fbc_payload = nil
     @fbc_params_configs.each do |config|
-      # Page URL first, then the referer; an empty value counts as absent.
-      query_value = first_query_value(queries, config.query) ||
-        first_query_value(referer_query_params, config.query)
+      # Page URL first, then the referer. A value outside the Meta Pixel's
+      # character set counts as absent, as an empty one does.
+      query_value = valid_click_id(first_query_value(queries, config.query)) ||
+        valid_click_id(first_query_value(referer_query_params, config.query))
       next if query_value.nil?
       new_fbc_payload = build_param_configs(
         new_fbc_payload, config.query, config.prefix, query_value)
-    end
-    # Client JS ignores click IDs longer than 500 characters.
-    if new_fbc_payload.nil? || new_fbc_payload.empty? || \
-      utf16_length(new_fbc_payload) > MAX_CLICK_ID_LENGTH
-      return nil
     end
     return new_fbc_payload
   end
@@ -218,8 +216,16 @@ class ParamBuilder
       @referrer_url = "#{@referrer_url}.#{@appendix_no_change}"
     end
 
-    # Get new fbc payload
-    new_fbc_payload = get_new_fbc_payload_from_url(queries, referer)
+    new_click_id = get_new_fbc_payload_from_url(queries, referer)
+    if !new_click_id.nil? && new_click_id.length > MAX_CLICK_ID_LENGTH
+      # The Meta Pixel and Client JS send no fbc at all for a click ID longer
+      # than 500 characters, not even the existing cookie.
+      @fbc = nil
+      @cookie_to_set_dict.delete(FBC_NAME)
+      new_click_id = nil
+    end
+    # Dots are stored as __DOT__, as the Meta Pixel and Client JS do.
+    new_fbc_payload = new_click_id&.gsub(".", DOT_ESCAPE)
 
     # fbc update
     updated_fbc_cookie = get_updated_fbc_cookie(@fbc, new_fbc_payload)

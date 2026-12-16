@@ -18,6 +18,7 @@ export const ONE_DAY_IN_MS = 1 * 24 * 60 * 60 * 1000;
 
 export const ONLY_VALID_VERSION_SO_FAR = 'fb';
 export const CLICK_ID_PARAMETER = 'fbclid';
+export const MAX_CLICK_ID_LENGTH = 500;
 export const CLICKTHROUGH_COOKIE_NAME = '_fbc';
 export const DOMAIN_SCOPED_BROWSER_ID_COOKIE_NAME = '_fbp';
 export const IP_COOKIE_NAME = '_fbi';

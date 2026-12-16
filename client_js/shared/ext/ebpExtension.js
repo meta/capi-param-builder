@@ -14,8 +14,9 @@ import {
   CLICKTHROUGH_COOKIE_NAME,
   DOMAIN_SCOPED_BROWSER_ID_COOKIE_NAME,
   DEFAULT_FBC_PARAMS,
+  MAX_CLICK_ID_LENGTH,
 } from '../model/constants.js';
-import { getFbc, getFbp } from '../utils/commonUtil.js';
+import { getValidFbc, getFbp } from '../utils/commonUtil.js';
 
 function buildParamConfigs(results) {
   let paramsValue = null;
@@ -76,19 +77,21 @@ async function decorateUrl(existingURL) {
   return url.toString();
 }
 
-async function collectAndSetParams(cookieConsent) {
+// `collectFbc` false skips the click ID, for a request whose own click ID is
+// over the length limit: the Meta Pixel then has no fbc at all.
+async function collectAndSetParams(cookieConsent, collectFbc = true) {
   // Check user consent
   if (cookieConsent !== true) {
     return false;
   }
-  // Check existing cookies
+  // Check existing cookies. A malformed `_fbc` counts as missing.
   let updateFbc = false;
   let updateFbp = false;
-  const existingFbc = getFbc();
+  const existingFbc = getValidFbc();
   const existingFbp = getFbp();
-  if (!existingFbc || existingFbc === '') {
+  if (collectFbc && existingFbc === '') {
     const params = await collectParams();
-    if (params) {
+    if (params && params.length <= MAX_CLICK_ID_LENGTH) {
       writeNewCookie(CLICKTHROUGH_COOKIE_NAME, params);
       updateFbc = true;
     }

@@ -5,6 +5,9 @@
  * This source code is licensed under the license found in the
  * LICENSE file in the root directory of this source tree.
  */
+// The Meta Pixel takes a click ID only if it matches this pattern.
+const VALID_PARAM_PATTERN = /^[\w.~-]+$/;
+
 function getURLParameter(url, parameter) {
   const regex = new RegExp(
     '[?#&]' + parameter.replace(/[\[\]]/g, '\\$&') + '(=([^&#]*)|&|#|$)'
@@ -24,7 +27,9 @@ function getURLParameter(url, parameter) {
 function getURLParametersFromUrlList(urlList, parameter) {
   for (const url of urlList) {
     const urlParameter = getURLParameter(url, parameter);
-    if (urlParameter) {
+    // A value outside the pattern counts as absent, as an empty one does, so
+    // the next URL is tried.
+    if (urlParameter && VALID_PARAM_PATTERN.test(urlParameter)) {
       return urlParameter;
     }
   }

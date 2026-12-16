@@ -153,6 +153,25 @@ public class CookieUtilsTest {
         .isNull();
     queries.put("fbclid", new String[] {repeat('a', 500)});
     assertThat(cookieUtils.getNewFbcPayloadFromQuery(queries, null)).isEqualTo(repeat('a', 500));
+    // getNewClickIdFromQuery leaves the length check to the caller.
+    queries.put("fbclid", new String[] {repeat('a', 501)});
+    assertThat(cookieUtils.getNewClickIdFromQuery(queries, null)).isEqualTo(repeat('a', 501));
+  }
+
+  @Test
+  @DisplayName("getNewFbcPayloadFromQuery applies the Meta Pixel's character set and dot escape")
+  void testGetNewFbcPayloadFromQueryPixelRules() {
+    Map<String, String[]> queries = new HashMap<String, String[]>();
+    queries.put("fbclid", new String[] {"a b", "B"});
+    assertThat(cookieUtils.getNewFbcPayloadFromQuery(queries, null)).isNull();
+    assertThat(cookieUtils.getNewFbcPayloadFromQuery(queries, "https://a.com/?fbclid=R"))
+        .isEqualTo("R");
+    assertThat(cookieUtils.getNewFbcPayloadFromQuery(null, "https://a.com/?fbclid=%E6%97%A5"))
+        .isNull();
+    assertThat(cookieUtils.getNewFbcPayloadFromQuery(null, "https://a.com/?fbclid=a+b")).isNull();
+    queries.put("fbclid", new String[] {"Az09_-~.x"});
+    assertThat(cookieUtils.getNewFbcPayloadFromQuery(queries, null)).isEqualTo("Az09_-~__DOT__x");
+    assertThat(cookieUtils.getNewClickIdFromQuery(queries, null)).isEqualTo("Az09_-~.x");
   }
 
   private static String repeat(char c, int n) {

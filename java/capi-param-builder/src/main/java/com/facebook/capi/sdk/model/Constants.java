@@ -42,8 +42,10 @@ public class Constants {
   /** Query params name representing clickID */
   public static final String FBCLID_STRING = "fbclid";
 
-  /** Client JS ignores click IDs longer than this. */
+  /** The Meta Pixel and Client JS send no fbc for a click ID longer than this. */
   public static final int MAX_CLICK_ID_LENGTH = 500;
+
+  public static final String DOT_ESCAPE = "__DOT__";
 
   /** ClickID string */
   public static final String CLICK_ID_STRING = "clickID";

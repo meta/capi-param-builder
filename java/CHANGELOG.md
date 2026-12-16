@@ -10,9 +10,12 @@ All notable changes to this project will be documented in this file.
   - An empty page `fbclid` counts as absent, so the referrer's `fbclid` is used instead.
   - The first `_fbc` cookie wins, both in the Cookie header and in Servlet `getCookies()` (it used to be the last). A header cookie that fails to decode is kept raw instead of being dropped or getting replacement characters.
   - `_fbc` / `_fbp` cookies must have the `fb.<digits>.<digits>.<payload>` structure. `fb.1.123.abc.` (trailing dot) is now rejected instead of being treated as a cookie without an appendix.
-  - Click IDs longer than 500 characters are ignored.
   - An `fbclid` with a malformed percent-escape or invalid UTF-8 is ignored instead of being decoded with replacement characters.
   - The Spring Boot examples use `processRequestFromContext`. They copied cookies into a `HashMap`, where the last same-name cookie won.
+- Apply the Meta Pixel's click-ID rules, which Client JS also follows ([#45](https://github.com/facebook/capi-param-builder/issues/45)):
+  - A click ID counts only if it is made of letters, digits, `_`, `.`, `~` and `-`. Any other value is ignored, and the referrer's `fbclid` is used instead.
+  - Dots in a click ID are stored as `__DOT__`, as the Pixel stores them, so the Pixel and the SDK no longer see different click IDs in the same `_fbc`.
+  - For a click ID longer than 500 characters, there is no FBC at all: `getFbc()` returns `null`, even when an `_fbc` cookie exists, and no `_fbc` cookie is set.
 
 ## v1.3.0
 - Adding support for taking request context as input to the SDK.

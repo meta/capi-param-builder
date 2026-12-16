@@ -147,6 +147,14 @@ class ParamBuilder {
     return existing_payload !== '' ? `${existing_payload}${separator}${newSegment}` : newSegment;
   }
 
+  // The Meta Pixel and Client JS take a click ID only if it matches this
+  // pattern; anything else counts as absent, so the referer is tried next.
+  // A framework parser can also hand over an array or object for
+  // `fbclid=A&fbclid=B` or `fbclid[0]=B`, which never counts.
+  _isValidClickId(value) {
+    return typeof value === 'string' && /^[A-Za-z0-9_.~-]+$/.test(value);
+  }
+
   processRequest(host, queries, cookies, referer = null, xForwardedFor = null, remoteAddress = null) {
     this.cookies_to_set = [];
     this.cookies_to_set_dict = {};
@@ -165,23 +173,22 @@ class ParamBuilder {
     this.fbp = this._preprocessCookie(cookies, Constants.FBP_NAME_STRING);
 
     const referer_query = this._getRefererQuery(referer);
-    let new_fbc_payload = this.fbc_param_configs.reduce((acc, param_config) => {
-      if (!acc) {
-        acc = '';
-      }
-      // Only a non-empty string counts: a framework parser can hand over an
-      // array or object for `fbclid=A&fbclid=B` or `fbclid[0]=B`, which
-      // Client JS never treats as a click ID.
+    const new_click_id = this.fbc_param_configs.reduce((acc, param_config) => {
       const value = queries ? queries[param_config.query] : undefined;
-      if (typeof value === 'string' && value !== '') {
+      if (this._isValidClickId(value)) {
         acc = this._buildParamConfigs(acc, param_config.query, param_config.prefix, value);
-      } else if (referer_query && referer_query[param_config.query]) {
+      } else if (referer_query && this._isValidClickId(referer_query[param_config.query])) {
         acc = this._buildParamConfigs(acc, param_config.query, param_config.prefix, referer_query[param_config.query]);
       }
       return acc;
     }, '');
-    // Client JS ignores click IDs longer than 500 characters.
-    if (new_fbc_payload.length > Constants.MAX_CLICK_ID_LENGTH) {
+    // Dots are stored as __DOT__, as the Meta Pixel and Client JS do.
+    let new_fbc_payload = new_click_id.replace(/\./g, Constants.DOT_ESCAPE);
+    if (new_click_id.length > Constants.MAX_CLICK_ID_LENGTH) {
+      // The Meta Pixel and Client JS send no fbc at all for a click ID longer
+      // than 500 characters, not even the existing cookie.
+      this.fbc = null;
+      delete this.cookies_to_set_dict[Constants.FBC_NAME_STRING];
       new_fbc_payload = '';
     }
 

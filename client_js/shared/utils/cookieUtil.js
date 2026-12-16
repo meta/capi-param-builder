@@ -12,6 +12,7 @@ import {
 } from '../model/cookies.js';
 import {
   MAX_INT_9_DECIMAL_DIGITS,
+  MAX_CLICK_ID_LENGTH,
   NINETY_DAYS_IN_MS,
   CLICK_ID_PARAMETER,
   CLICKTHROUGH_COOKIE_NAME,
@@ -163,11 +164,14 @@ function mintDomainScopedBrowserIDCookieValue() {
   return left.toString() + right.toString();
 }
 
+// Returns the `_fbc` value for this request, null when there is none, or ''
+// when the click ID is longer than 500 characters: the Meta Pixel then sends
+// no fbc at all, not even the existing cookie.
 function updateClickIdCookieIfNecessary(url) {
   const newClickID = getFbcFromQuery(url);
 
-  if (newClickID != null && newClickID.length > 500) {
-    return null;
+  if (newClickID != null && newClickID.length > MAX_CLICK_ID_LENGTH) {
+    return '';
   }
 
   const existingCookie = readPackedCookie(CLICKTHROUGH_COOKIE_NAME);

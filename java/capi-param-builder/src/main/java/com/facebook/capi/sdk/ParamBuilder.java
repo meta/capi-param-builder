@@ -117,8 +117,17 @@ public class ParamBuilder {
     this.fbp =
         this.cookieUtils.preprocessCookies(cookies, Constants.FBP_COOKIE_NAME, updatedCookiesMap);
 
-    // Get new payload from query
-    String newFbcPayload = this.cookieUtils.getNewFbcPayloadFromQuery(queries, referrer);
+    String newClickId = this.cookieUtils.getNewClickIdFromQuery(queries, referrer);
+    String newFbcPayload = null;
+    if (newClickId != null && newClickId.length() > Constants.MAX_CLICK_ID_LENGTH) {
+      // The Meta Pixel and Client JS send no fbc at all for a click ID longer than 500
+      // characters, not even the existing cookie.
+      this.fbc = null;
+      updatedCookiesMap.remove(Constants.FBC_COOKIE_NAME);
+    } else if (newClickId != null) {
+      // Dots are stored as __DOT__, as the Meta Pixel and Client JS do.
+      newFbcPayload = newClickId.replace(".", Constants.DOT_ESCAPE);
+    }
 
     // fbc
     CookieSetting updatedFbcCookie =

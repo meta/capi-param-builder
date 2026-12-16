@@ -533,16 +533,7 @@ class TestParamBuilder(unittest.TestCase):
         builder.process_request("walmart.com", MappingProxyType({"fbclid": ["A"]}), {})
         self.assertTrue(builder.get_fbc().endswith(f".A.{APPENDIX_NET_NEW_V1_0_1}"))
 
-    def test_click_id_length_is_counted_in_utf16_units(self) -> None:
-        builder = ParamBuilder()
-        # 200 CJK characters: 200 UTF-16 units, kept by Client JS.
-        builder.process_request("walmart.com", {"fbclid": ["\u65e5" * 200]}, {})
-        self.assertIsNotNone(builder.get_fbc())
-        # 300 emoji: 600 UTF-16 units, ignored by Client JS.
-        builder.process_request("walmart.com", {"fbclid": ["\U0001f600" * 300]}, {})
-        self.assertIsNone(builder.get_fbc())
-
-    def test_ignores_click_id_longer_than_500_characters(self) -> None:
+    def test_no_fbc_for_click_id_longer_than_500_characters(self) -> None:
         builder = ParamBuilder()
         builder.process_request("walmart.com", {"fbclid": ["a" * 501]}, {})
         self.assertIsNone(builder.get_fbc())
@@ -552,16 +543,80 @@ class TestParamBuilder(unittest.TestCase):
         )
         self.assertIsNone(builder.get_fbc())
 
-        existing = f"fb.1.123.abc.{APPENDIX_NO_CHANGE_V1_0_1}"
-        builder.process_request(
-            "walmart.com", {"fbclid": ["a" * 501]}, {"_fbc": existing}
-        )
-        self.assertEqual(existing, builder.get_fbc())
+        # As in the Meta Pixel, the existing cookie is not used either, and a
+        # 4-part cookie is not rewritten.
+        for existing in [f"fb.1.123.abc.{APPENDIX_NO_CHANGE_V1_0_1}", "fb.1.123.abc"]:
+            cookies = builder.process_request(
+                "walmart.com", {"fbclid": ["a" * 501]}, {"_fbc": existing}
+            )
+            self.assertIsNone(builder.get_fbc(), existing)
+            self.assertNotIn("_fbc", [c.name for c in cookies], existing)
 
         builder.process_request("walmart.com", {"fbclid": ["a" * 500]}, {})
         self.assertTrue(
             builder.get_fbc().endswith(f".{'a' * 500}.{APPENDIX_NET_NEW_V1_0_1}")
         )
+
+        # The limit applies before dots are escaped.
+        builder.process_request("walmart.com", {"fbclid": ["a." * 250]}, {})
+        self.assertTrue(
+            builder.get_fbc().endswith(f".{'a__DOT__' * 250}.{APPENDIX_NET_NEW_V1_0_1}")
+        )
+
+    def test_click_id_outside_pixel_character_set_is_ignored(self) -> None:
+        for click_id in [
+            "\u65e5\u672c",
+            "\U0001f600",
+            "a b",
+            "a+b",
+            "a%41",
+            "a/b",
+            "a=b",
+            "a\tb",
+            "abc\n",
+        ]:
+            builder = ParamBuilder()
+            builder.process_request("walmart.com", {"fbclid": [click_id]}, {})
+            self.assertIsNone(builder.get_fbc(), click_id)
+
+            # Falls back to the referer, as an absent click ID does.
+            builder.process_request(
+                "walmart.com",
+                {"fbclid": [click_id]},
+                {},
+                "https://walmart.com/?fbclid=fromReferer",
+            )
+            self.assertTrue(
+                builder.get_fbc().endswith(f".fromReferer.{APPENDIX_NET_NEW_V1_0_1}"),
+                click_id,
+            )
+
+        builder = ParamBuilder()
+        builder.process_request(
+            "walmart.com", {}, {}, "https://walmart.com/?fbclid=a%20b"
+        )
+        self.assertIsNone(builder.get_fbc())
+
+        builder.process_request("walmart.com", {"fbclid": ["Az09_-~"]}, {})
+        self.assertTrue(
+            builder.get_fbc().endswith(f".Az09_-~.{APPENDIX_NET_NEW_V1_0_1}")
+        )
+
+    def test_dots_in_click_id_are_stored_as_dot_escape(self) -> None:
+        builder = ParamBuilder()
+        cookies = builder.process_request("walmart.com", {"fbclid": ["a.b.c"]}, {})
+        fbc = builder.get_fbc()
+        self.assertRegex(
+            fbc, rf"^fb\.1\.\d+\.a__DOT__b__DOT__c\.{APPENDIX_NET_NEW_V1_0_1}$"
+        )
+        self.assertEqual(fbc, next(c.value for c in cookies if c.name == "_fbc"))
+
+        # The same click ID again keeps the existing cookie.
+        existing = f"fb.1.123.a__DOT__b__DOT__c.{APPENDIX_NO_CHANGE_V1_0_1}"
+        builder.process_request(
+            "walmart.com", {"fbclid": ["a.b.c"]}, {"_fbc": existing}
+        )
+        self.assertEqual(existing, builder.get_fbc())
 
     def test_malformed_referer_does_not_raise(self) -> None:
         for referer in ["not a url", "http://[bad", "https://walmart.com/#fbclid=REF"]:

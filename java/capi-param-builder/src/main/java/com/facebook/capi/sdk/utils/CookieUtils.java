@@ -31,6 +31,8 @@ public class CookieUtils {
   private static final int APPENDIX_LENGTH_V2 = 8;
   private static final String FB_PREFIX = "fb";
   private static final Pattern DIGITS = Pattern.compile("[0-9]+");
+  // The Meta Pixel and Client JS take a click ID only if it matches this pattern.
+  private static final Pattern CLICK_ID = Pattern.compile("[A-Za-z0-9_.~-]+");
 
   private final String APPENDIX_NET_NEW;
   private final String APPENDIX_MODIFIED_NEW;
@@ -201,9 +203,26 @@ public class CookieUtils {
    *
    * @param queries Map of query string
    * @param referrer full referrer url
-   * @return new updated fbc payload
+   * @return the click ID with dots stored as {@code __DOT__}, or null when there is none or it is
+   *     longer than 500 characters
    */
   public String getNewFbcPayloadFromQuery(Map<String, String[]> queries, String referrer) {
+    String clickId = getNewClickIdFromQuery(queries, referrer);
+    if (clickId == null || clickId.length() > Constants.MAX_CLICK_ID_LENGTH) {
+      return null;
+    }
+    return clickId.replace(".", Constants.DOT_ESCAPE);
+  }
+
+  /**
+   * Get the click ID from the query string, else from the referrer, as the Meta Pixel reads it. Its
+   * length is not checked and its dots are not escaped.
+   *
+   * @param queries Map of query string
+   * @param referrer full referrer url
+   * @return the click ID, or null when there is none
+   */
+  public String getNewClickIdFromQuery(Map<String, String[]> queries, String referrer) {
     if (queries == null && referrer == null) {
       return null;
     }
@@ -211,31 +230,27 @@ public class CookieUtils {
     Map<String, List<String>> referrerQueries = parseReferrerQuery(referrer);
     StringBuilder newFbcPayload = new StringBuilder();
     for (FbcParamConfig config : this.fbcParamConfigs) {
-      // Page URL first, then the referrer; an empty value counts as absent.
+      // Page URL first, then the referrer. A value outside the Meta Pixel's character set counts
+      // as absent, as an empty one does.
       String[] pageValues = queries == null ? null : queries.get(config.query);
-      String value = firstNonEmpty(pageValues == null ? null : Arrays.asList(pageValues));
+      String value = firstValidClickId(pageValues == null ? null : Arrays.asList(pageValues));
       if (value == null) {
-        value = firstNonEmpty(referrerQueries.get(config.query));
+        value = firstValidClickId(referrerQueries.get(config.query));
       }
       if (value != null) {
         buildParamConfigs(newFbcPayload, config.query, config.prefix, value);
       }
     }
-
-    // Client JS ignores click IDs longer than 500 characters.
-    if (newFbcPayload.length() == 0 || newFbcPayload.length() > Constants.MAX_CLICK_ID_LENGTH) {
-      return null;
-    }
-    return newFbcPayload.toString();
+    return newFbcPayload.length() == 0 ? null : newFbcPayload.toString();
   }
 
-  /** The first value, if it is non-empty: Client JS reads only the first occurrence. */
-  private static String firstNonEmpty(List<String> values) {
+  /** The first value, if it is a valid click ID: the Meta Pixel reads only the first occurrence. */
+  private static String firstValidClickId(List<String> values) {
     if (values == null || values.isEmpty()) {
       return null;
     }
     String first = values.get(0);
-    return first == null || first.isEmpty() ? null : first;
+    return first != null && CLICK_ID.matcher(first).matches() ? first : null;
   }
 
   /**

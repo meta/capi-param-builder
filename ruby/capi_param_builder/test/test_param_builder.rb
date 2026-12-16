@@ -523,7 +523,7 @@ class TestParamBuilder < Minitest::Test
         assert(builder.get_fbc().end_with?(".RA.#{APPENDIX_NET_NEW}"))
     end
 
-    def test_ignores_click_id_longer_than_500_characters
+    def test_no_fbc_for_click_id_longer_than_500_characters
         builder = ParamBuilder.new()
         builder.process_request("walmart.com", { "fbclid" => ["a" * 501] }, {})
         assert_nil(builder.get_fbc())
@@ -532,13 +532,55 @@ class TestParamBuilder < Minitest::Test
             "walmart.com", {}, {}, "https://walmart.com/?fbclid=" + "r" * 501)
         assert_nil(builder.get_fbc())
 
-        existing = "fb.1.123.abc.#{APPENDIX_NO_CHANGE}"
-        builder.process_request(
-            "walmart.com", { "fbclid" => ["a" * 501] }, { "_fbc" => existing })
-        assert_equal(existing, builder.get_fbc())
+        # As in the Meta Pixel, the existing cookie is not used either, and a
+        # 4-part cookie is not rewritten.
+        ["fb.1.123.abc.#{APPENDIX_NO_CHANGE}", "fb.1.123.abc"].each do |existing|
+            cookies = builder.process_request(
+                "walmart.com", { "fbclid" => ["a" * 501] }, { "_fbc" => existing })
+            assert_nil(builder.get_fbc(), existing)
+            refute_includes(cookies.map(&:name), "_fbc", existing)
+        end
 
         builder.process_request("walmart.com", { "fbclid" => ["a" * 500] }, {})
         assert(builder.get_fbc().end_with?(".#{"a" * 500}.#{APPENDIX_NET_NEW}"))
+
+        # The limit applies before dots are escaped.
+        builder.process_request("walmart.com", { "fbclid" => ["a." * 250] }, {})
+        assert(builder.get_fbc().end_with?(".#{"a__DOT__" * 250}.#{APPENDIX_NET_NEW}"))
+    end
+
+    def test_click_id_outside_pixel_character_set_is_ignored
+        ["\u65E5\u672C", "\u{1F600}", "a b", "a+b", "a%41", "a/b", "a=b", "a\tb", "abc\n"].each do |click_id|
+            builder = ParamBuilder.new()
+            builder.process_request("walmart.com", { "fbclid" => [click_id] }, {})
+            assert_nil(builder.get_fbc(), click_id)
+
+            # Falls back to the referer, as an absent click ID does.
+            builder.process_request(
+                "walmart.com", { "fbclid" => [click_id] }, {},
+                "https://walmart.com/?fbclid=fromReferer")
+            assert(builder.get_fbc().end_with?(".fromReferer.#{APPENDIX_NET_NEW}"), click_id)
+        end
+
+        builder = ParamBuilder.new()
+        builder.process_request("walmart.com", {}, {}, "https://walmart.com/?fbclid=a%20b")
+        assert_nil(builder.get_fbc())
+
+        builder.process_request("walmart.com", { "fbclid" => ["Az09_-~"] }, {})
+        assert(builder.get_fbc().end_with?(".Az09_-~.#{APPENDIX_NET_NEW}"))
+    end
+
+    def test_dots_in_click_id_are_stored_as_dot_escape
+        builder = ParamBuilder.new()
+        cookies = builder.process_request("walmart.com", { "fbclid" => ["a.b.c"] }, {})
+        fbc = builder.get_fbc()
+        assert_match(/\Afb\.1\.\d+\.a__DOT__b__DOT__c\.#{APPENDIX_NET_NEW}\z/, fbc)
+        assert_equal(fbc, cookies.find { |c| c.name == "_fbc" }.value)
+
+        # The same click ID again keeps the existing cookie.
+        existing = "fb.1.123.a__DOT__b__DOT__c.#{APPENDIX_NO_CHANGE}"
+        builder.process_request("walmart.com", { "fbclid" => ["a.b.c"] }, { "_fbc" => existing })
+        assert_equal(existing, builder.get_fbc())
     end
 
     def test_malformed_referer_does_not_raise
@@ -607,16 +649,6 @@ class TestParamBuilder < Minitest::Test
         assert_nil(builder.get_fbc())
         builder.process_request(
             "walmart.com", { "fbclid" => "\xE0\xA4".dup.force_encoding("UTF-8") }, {})
-        assert_nil(builder.get_fbc())
-    end
-
-    def test_click_id_length_is_counted_in_utf16_units
-        builder = ParamBuilder.new()
-        # 200 CJK characters: 200 UTF-16 units, kept by Client JS.
-        builder.process_request("walmart.com", { "fbclid" => ["\u65E5" * 200] }, {})
-        refute_nil(builder.get_fbc())
-        # 300 emoji: 600 UTF-16 units, ignored by Client JS.
-        builder.process_request("walmart.com", { "fbclid" => ["\u{1F600}" * 300] }, {})
         assert_nil(builder.get_fbc())
     end
 

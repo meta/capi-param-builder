@@ -223,7 +223,7 @@ final class ParamBuilder
         }
 
         foreach ($this->fbc_param_configs as $param_config) {
-            if (self::isNonEmptyString($queries, $param_config->query)) {
+            if (self::isValidClickId($queries, $param_config->query)) {
                 $param_value = ParamBuilder::buildParamConfigs(
                     $param_value,
                     $param_config->query,
@@ -231,7 +231,7 @@ final class ParamBuilder
                     $queries[$param_config->query]
                 );
             } else if (
-                self::isNonEmptyString($referer_queries, $param_config->query)
+                self::isValidClickId($referer_queries, $param_config->query)
             ) {
                 $param_value = ParamBuilder::buildParamConfigs(
                     $param_value,
@@ -241,33 +241,18 @@ final class ParamBuilder
                 );
             }
         }
-        // Client JS ignores click IDs longer than 500 UTF-16 code units.
-        if (
-            $param_value === ''
-            || self::utf16Length($param_value) > MAX_CLICK_ID_LENGTH
-        ) {
-            return null;
-        }
-        return $param_value;
+        return $param_value === '' ? null : $param_value;
     }
 
-    // Length of a valid UTF-8 string in UTF-16 code units: one per code
-    // point, two for code points above U+FFFF. Needs PCRE only, no mbstring.
-    private static function utf16Length($value)
-    {
-        return preg_match_all('/./su', $value)
-            + preg_match_all('/[\x{10000}-\x{10FFFF}]/u', $value);
-    }
-
-    // Array-style params (fbclid[0]=...) are rejected, as in Client JS, and so
-    // is invalid UTF-8, which json_encode() cannot send.
-    private static function isNonEmptyString($params, $key)
+    // The Meta Pixel and Client JS take a click ID only if it matches this
+    // pattern; anything else counts as absent, so the referrer is tried next.
+    // Array-style params (fbclid[0]=...) are rejected too.
+    private static function isValidClickId($params, $key)
     {
         return is_array($params)
             && isset($params[$key])
             && is_string($params[$key])
-            && $params[$key] !== ''
-            && preg_match('//u', $params[$key]) === 1;
+            && preg_match('/^[A-Za-z0-9_.~-]+$/D', $params[$key]) === 1;
     }
 
     private function shouldUpdateFbc($new_fbc_payload)
@@ -315,13 +300,24 @@ final class ParamBuilder
         $this->fbc = ParamBuilder::preProcess($cookies, FBC_NAME, $host);
         $this->fbp = ParamBuilder::preProcess($cookies, FBP_NAME, $host);
 
-        $new_fbc_payload = ParamBuilder::getNewFbcPayloadFromQuery(
+        $new_click_id = ParamBuilder::getNewFbcPayloadFromQuery(
             $queries,
             $referer
         );
+        // Dots are stored as __DOT__, as the Meta Pixel and Client JS do.
+        $new_fbc_payload = $new_click_id === null
+            ? null
+            : str_replace('.', DOT_ESCAPE, $new_click_id);
 
-        // Set payload if it's not empty
-        if (ParamBuilder::shouldUpdateFbc($new_fbc_payload)) {
+        if (
+            $new_click_id !== null
+            && strlen($new_click_id) > MAX_CLICK_ID_LENGTH
+        ) {
+            // The Meta Pixel and Client JS send no fbc at all for a click ID
+            // longer than 500 characters, not even the existing cookie.
+            $this->fbc = null;
+            unset($this->cookies_to_set[FBC_NAME]);
+        } else if (ParamBuilder::shouldUpdateFbc($new_fbc_payload)) {
             $this->computeETLDPlus1ForHost($host);
             $drop_ts = round(microtime(true) * 1000);
             $is_net_new = empty($this->fbc);

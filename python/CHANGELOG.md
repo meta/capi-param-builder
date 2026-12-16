@@ -10,10 +10,13 @@ All notable changes to this project will be documented in this file.
   - `_fbc` / `_fbp` cookies must have the `fb.<digits>.<digits>.<payload>` structure.
   - For the referer, the first `fbclid` wins even when it is empty.
   - Multi-value query mappings passed to `process_request` give their first value: Django `QueryDict`, Werkzeug `MultiDict` and Starlette `QueryParams` (`getlist`), and aiohttp `MultiDictProxy` and WebOb `MultiDict` (`getall`). Any other `Mapping` is accepted, not only `dict`.
-  - Click IDs longer than 500 UTF-16 code units (as Client JS counts them) are ignored.
   - An `fbclid` with a malformed percent-escape or invalid UTF-8 is ignored instead of being decoded leniently.
   - A malformed Referer header no longer raises `ValueError` from `urlparse`.
   - The example server uses `process_request_from_context`. `SimpleCookie` kept the last same-name cookie and dropped every cookie when one name was invalid.
+- Apply the Meta Pixel's click-ID rules, which Client JS also follows ([#45](https://github.com/facebook/capi-param-builder/issues/45)):
+  - A click ID counts only if it is made of letters, digits, `_`, `.`, `~` and `-`. Any other value is ignored, and the referer's `fbclid` is used instead.
+  - Dots in a click ID are stored as `__DOT__`, as the Pixel stores them, so the Pixel and the SDK no longer see different click IDs in the same `_fbc`.
+  - For a click ID longer than 500 characters, there is no FBC at all: `get_fbc()` returns `None`, even when an `_fbc` cookie exists, and no `_fbc` cookie is set.
 
 ## v1.3.2
 

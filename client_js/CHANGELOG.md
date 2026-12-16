@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 - DOB normalization drops impossible calendar dates (for example `02-31-1999` or `02-29-2023`) instead of normalizing them; the day must exist in the given month and year.
+- Apply the Meta Pixel's click-ID rules ([#45](https://github.com/facebook/capi-param-builder/issues/45)):
+  - A click ID outside the Pixel's character set (letters, digits, `_`, `.`, `~`, `-`) counts as absent, so the next URL (the referrer) is tried.
+  - Dots in a click ID are stored as `__DOT__` in `_fbc`, as the Pixel stores them. Before, `fbclid=a.b` gave a six-part `_fbc` that no parser accepts.
+  - For a click ID longer than 500 characters, `processAndCollectAllParams` returns an empty `_fbc` and `processAndCollectParams` none, even when an `_fbc` cookie exists, as the Pixel sends no fbc then. It used to return the existing cookie.
+  - The in-app browser (Extended Browser Properties) click ID now also replaces a malformed `_fbc`, is not written when longer than 500 characters, and is not collected when the page's own click ID is over the limit.
 - `processAndCollectAllParams` now returns the `_fbc` value built from the current request, as the server SDKs do. It used to read the cookie back, which returned the previous click ID when an older host-only `_fbc` cookie shadowed the one just written ([#45](https://github.com/facebook/capi-param-builder/issues/45)).
 - `processAndCollectAllParams` and `getFbc` return an empty string for a malformed `_fbc` cookie instead of the raw value, matching the server SDKs, which return `null`.
 - A malformed percent-escape in `fbclid` (for example a truncated `%E0`) is treated as an empty value instead of making `processAndCollectAllParams` reject with `URIError` before `_fbp` and `_fbi` are collected.

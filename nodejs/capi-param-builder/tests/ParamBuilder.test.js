@@ -239,7 +239,7 @@ describe('ParamBuilder base unit test', () => {
     expect(builder.getFbc()).toEqual(`fb.1.${DUMMY_TIMESTAMP}.REF.${DUMMY_APPENDIX_NET_NEW}`);
   });
 
-  test('ignores click IDs longer than 500 characters, as Client JS does', () => {
+  test('has no fbc for a click ID longer than 500 characters, as the Meta Pixel does', () => {
     const builder = new ParamBuilder();
     builder.processRequest('walmart.com', { fbclid: 'a'.repeat(501) }, {});
     expect(builder.getFbc()).toEqual(null);
@@ -247,12 +247,53 @@ describe('ParamBuilder base unit test', () => {
     builder.processRequest('walmart.com', {}, {}, `https://walmart.com/?fbclid=${'r'.repeat(501)}`);
     expect(builder.getFbc()).toEqual(null);
 
-    const existing = `fb.1.123.abc.${DUMMY_APPENDIX_NO_CHANGE}`;
-    builder.processRequest('walmart.com', { fbclid: 'a'.repeat(501) }, { _fbc: existing });
-    expect(builder.getFbc()).toEqual(existing);
+    // The existing cookie is not used either, and a 4-part cookie is not rewritten.
+    for (const existing of [`fb.1.123.abc.${DUMMY_APPENDIX_NO_CHANGE}`, 'fb.1.123.abc']) {
+      const cookies = builder.processRequest('walmart.com', { fbclid: 'a'.repeat(501) }, { _fbc: existing });
+      expect(builder.getFbc()).toEqual(null);
+      expect(cookies.map((c) => c.name)).not.toContain('_fbc');
+    }
 
     builder.processRequest('walmart.com', { fbclid: 'a'.repeat(500) }, {});
     expect(builder.getFbc()).toEqual(`fb.1.${DUMMY_TIMESTAMP}.${'a'.repeat(500)}.${DUMMY_APPENDIX_NET_NEW}`);
+
+    // The limit applies before dots are escaped.
+    builder.processRequest('walmart.com', { fbclid: 'a.'.repeat(250) }, {});
+    expect(builder.getFbc()).toEqual(`fb.1.${DUMMY_TIMESTAMP}.${'a__DOT__'.repeat(250)}.${DUMMY_APPENDIX_NET_NEW}`);
+  });
+
+  test.each(['日本', '\u{1F600}', 'a b', 'a+b', 'a%41', 'a/b', 'a=b', 'a\tb'])(
+    'ignores the click ID %j, which the Meta Pixel rejects, and falls back to the referer',
+    (clickId) => {
+      const builder = new ParamBuilder();
+      builder.processRequest('walmart.com', { fbclid: clickId }, {});
+      expect(builder.getFbc()).toEqual(null);
+
+      builder.processRequest('walmart.com', { fbclid: clickId }, {}, 'https://walmart.com/?fbclid=fromReferer');
+      expect(builder.getFbc()).toEqual(`fb.1.${DUMMY_TIMESTAMP}.fromReferer.${DUMMY_APPENDIX_NET_NEW}`);
+    }
+  );
+
+  test('ignores a referer click ID outside the Meta Pixel character set', () => {
+    const builder = new ParamBuilder();
+    builder.processRequest('walmart.com', {}, {}, 'https://walmart.com/?fbclid=a%20b');
+    expect(builder.getFbc()).toEqual(null);
+
+    builder.processRequest('walmart.com', { fbclid: 'Az09_-~' }, {});
+    expect(builder.getFbc()).toEqual(`fb.1.${DUMMY_TIMESTAMP}.Az09_-~.${DUMMY_APPENDIX_NET_NEW}`);
+  });
+
+  test('stores dots in the click ID as __DOT__, as the Meta Pixel does', () => {
+    const builder = new ParamBuilder();
+    const cookies = builder.processRequest('walmart.com', { fbclid: 'a.b.c' }, {});
+    const fbc = `fb.1.${DUMMY_TIMESTAMP}.a__DOT__b__DOT__c.${DUMMY_APPENDIX_NET_NEW}`;
+    expect(builder.getFbc()).toEqual(fbc);
+    expect(cookies.find((c) => c.name === '_fbc').value).toEqual(fbc);
+
+    // The same click ID again keeps the existing cookie.
+    const existing = `fb.1.123.a__DOT__b__DOT__c.${DUMMY_APPENDIX_NO_CHANGE}`;
+    builder.processRequest('walmart.com', { fbclid: 'a.b.c' }, { _fbc: existing });
+    expect(builder.getFbc()).toEqual(existing);
   });
 
   test.each(['not a url', 'http://[bad', 'https://walmart.com/#fbclid=REF', '?fbclid=%E0%A4'])(

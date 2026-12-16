@@ -58,6 +58,19 @@ describe('getURLParametersFromUrlList', () => {
     expect(param).toEqual('REF');
   });
 
+  it('skips a value the Meta Pixel rejects and falls back to the next URL', () => {
+    ['a%20b', 'a+b', '%E6%97%A5', 'a%2Fb', 'a%3Db', 'a%25'].forEach((value) => {
+      const param = getURLParametersFromUrlList(
+        [`http://a.com/?fbclid=${value}`, 'http://a.com/prev?fbclid=REF'],
+        'fbclid'
+      );
+      expect(param).toEqual('REF');
+    });
+    expect(
+      getURLParametersFromUrlList(['http://a.com/?fbclid=Az09_-~.x'], 'fbclid')
+    ).toEqual('Az09_-~.x');
+  });
+
   it('Input one single url with expected params', () => {
     const param = getURLParametersFromUrlList(
       ['http://warbyparker.com/?fbclid=12345&test=abcd'],

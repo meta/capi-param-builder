@@ -54,6 +54,7 @@ define('FBP_NAME', '_fbp');
 define('FBI_NAME', '_fbi');
 define('FBCLID', 'fbclid');
 define('MAX_CLICK_ID_LENGTH', 500);
+define('DOT_ESCAPE', '__DOT__');
 define('CLICK_ID_STRING', 'click_id');
 define('FB_PREFIX', 'fb');
 define('APPENDIX_GENERAL_NEW', 0x01);

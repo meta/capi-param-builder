@@ -16,12 +16,15 @@ import {
 } from './constants.js';
 import { getAppendix } from '../utils/appendixUtil.js';
 
+// Dots in the payload are stored as __DOT__, as the Meta Pixel stores them.
+const DOT_ESCAPE = '__DOT__';
+
 function cookiePack(subdomainIndex, creationTime, payload, appendix = null) {
   return [
     ONLY_VALID_VERSION_SO_FAR,
     subdomainIndex,
     creationTime,
-    payload,
+    payload != null ? String(payload).replace(/\./g, DOT_ESCAPE) : payload,
     appendix,
   ]
     .filter((part) => part != null)
@@ -69,7 +72,7 @@ function cookieUnpack(cookieString) {
 
   let unpackedCookie = {};
   unpackedCookie['creationTime'] = creationTime;
-  unpackedCookie['payload'] = payload;
+  unpackedCookie['payload'] = payload.replace(/__DOT__/g, '.');
   unpackedCookie['subdomainIndex'] = subdomainIndex;
   unpackedCookie['appendix'] = appendix;
 

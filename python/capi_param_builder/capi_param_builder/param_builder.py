@@ -27,6 +27,9 @@ FBCLID_QUERY_PARAMS: Final[str] = "fbclid"
 MAX_CLICK_ID_LENGTH: Final[int] = 500
 FB_PREFIX: Final[str] = "fb"
 DIGITS_REGEX: Final[re.Pattern[str]] = re.compile(r"\d+", re.ASCII)
+# The Meta Pixel and Client JS take a click ID only if it matches this pattern.
+CLICK_ID_REGEX: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9_.~-]+")
+DOT_ESCAPE: Final[str] = "__DOT__"
 
 # Appendix constants - matches JavaScript Constants.js
 DEFAULT_FORMAT: Final[int] = 0x01
@@ -221,10 +224,13 @@ class ParamBuilder:
         referrer_query_params = self._parse_referer_query(referer)
         new_fbc_payload = None
         for config in self.fbc_param_configs:
-            # Page URL first, then the referer; an empty value counts as absent.
-            query_value = self._first_query_value(
-                queries, config.query
-            ) or self._first_query_value(referrer_query_params, config.query)
+            # Page URL first, then the referer. A value outside the Meta
+            # Pixel's character set counts as absent, as an empty one does.
+            query_value = self._valid_click_id(
+                self._first_query_value(queries, config.query)
+            ) or self._valid_click_id(
+                self._first_query_value(referrer_query_params, config.query)
+            )
             if query_value is not None:
                 new_fbc_payload = self._build_param_configs(
                     new_fbc_payload,
@@ -232,14 +238,13 @@ class ParamBuilder:
                     config.prefix,
                     query_value,
                 )
-
-        # Client JS ignores click IDs longer than 500 UTF-16 code units.
-        if not new_fbc_payload or (
-            len(new_fbc_payload.encode("utf-16-le", "surrogatepass")) // 2
-            > MAX_CLICK_ID_LENGTH
-        ):
-            return None
         return new_fbc_payload
+
+    @staticmethod
+    def _valid_click_id(value: Optional[str]) -> Optional[str]:
+        if value is not None and CLICK_ID_REGEX.fullmatch(value):
+            return value
+        return None
 
     def _build_param_configs(
         self,
@@ -281,8 +286,17 @@ class ParamBuilder:
         self.event_source_url = None
         self.fbc = self._pre_process_cookies(cookies, FBC_COOKIE_NAME)
         self.fbp = self._pre_process_cookies(cookies, FBP_COOKIE_NAME)
-        # Get new fbc payload
-        new_fbc_payload = self._get_new_fbc_payload_from_url(queries, referer)
+        new_click_id = self._get_new_fbc_payload_from_url(queries, referer)
+        if new_click_id is not None and len(new_click_id) > MAX_CLICK_ID_LENGTH:
+            # The Meta Pixel and Client JS send no fbc at all for a click ID
+            # longer than 500 characters, not even the existing cookie.
+            self.fbc = None
+            self.cookies_to_set_dict.pop(FBC_COOKIE_NAME, None)
+            new_click_id = None
+        # Dots are stored as __DOT__, as the Meta Pixel and Client JS do.
+        new_fbc_payload = (
+            new_click_id.replace(".", DOT_ESCAPE) if new_click_id is not None else None
+        )
 
         # fbc update
         updated_fbc_cookie = self._get_updated_fbc_cookie(self.fbc, new_fbc_payload)

@@ -934,8 +934,11 @@ final class ProcessRequestFromContextTest extends TestCase
         $result = $builder->processRequestFromContext($dataObject);
 
         $this->assertIsString($builder->getFbc());
-        // Fbclid with special characters should be preserved
-        $this->assertStringContains('IwAR3_test-special.chars', $builder->getFbc());
+        // Dots are stored as __DOT__, as the Meta Pixel does
+        $this->assertStringContains(
+            '.IwAR3_test-special__DOT__chars.',
+            $builder->getFbc()
+        );
     }
 
     public function testProcessRequestFromContextWithUnicodeInHost(): void

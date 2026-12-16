@@ -35,6 +35,20 @@ describe('Cookies.js test', () => {
     );
   });
 
+  test('dots in the payload are stored as __DOT__, as the Meta Pixel does', () => {
+    expect(cookiePack(1, 2, 'a.b.c', 'Bg')).toEqual('fb.1.2.a__DOT__b__DOT__c.Bg');
+    expect(cookieUnpack('fb.1.2.a__DOT__b__DOT__c.Bg')).toEqual({
+      creationTime: 2,
+      subdomainIndex: 1,
+      payload: 'a.b.c',
+      appendix: 'Bg',
+    });
+    const unpacked = cookieUnpack('fb.1.2.a__DOT__b');
+    expect(
+      cookiePack(unpacked.subdomainIndex, unpacked.creationTime, unpacked.payload)
+    ).toEqual('fb.1.2.a__DOT__b');
+  });
+
   test('cookieUnpack valid case', () => {
     const result_with_legacy_appendix = cookieUnpack('fb.1.2.testpayload.Bg');
     expect(result_with_legacy_appendix).toEqual({

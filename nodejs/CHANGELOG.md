@@ -10,11 +10,14 @@ All notable changes to this project will be documented in this file.
   - Only a non-empty string counts as a click ID, so arrays and objects passed to `processRequest` are ignored.
   - The first `_fbc` cookie in the Cookie header wins (it used to be the last). A cookie that fails to decode is kept raw instead of being dropped, so it still counts as the first.
   - The framework's `req.query` is still used when the request URL has no query string.
-  - Click IDs longer than 500 characters are ignored.
   - An `fbclid` with a malformed percent-escape or invalid UTF-8 is ignored. The referer is parsed the same way as the request URL.
   - A malformed Referer header no longer makes `processRequest` throw.
   - The example server uses `processRequestFromContext`.
 - Accept `_fbc` and `_fbp` cookies whose appendix is any 8 characters, as Client JS, the other server SDKs and Meta's cookie parser do ([#45](https://github.com/facebook/capi-param-builder/issues/45)). v1.3.2 rejected these cookies, so the server dropped click IDs the browser kept. `_fbi` appendix validation is unchanged.
+- Apply the Meta Pixel's click-ID rules, which Client JS also follows ([#45](https://github.com/facebook/capi-param-builder/issues/45)):
+  - A click ID counts only if it is made of letters, digits, `_`, `.`, `~` and `-`. Any other value is ignored, and the referer's `fbclid` is used instead.
+  - Dots in a click ID are stored as `__DOT__`, as the Pixel stores them, so the Pixel and the SDK no longer see different click IDs in the same `_fbc`.
+  - For a click ID longer than 500 characters, there is no FBC at all: `getFbc()` returns `null`, even when an `_fbc` cookie exists, and no `_fbc` cookie is set.
 
 ## v1.3.2
 

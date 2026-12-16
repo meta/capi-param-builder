@@ -280,6 +280,86 @@ public class ParamBuilderTest {
     ParamBuilderTest.assertCookieSettingList(result, testBuilder.getCookiesToSet());
   }
 
+  @Test
+  @DisplayName("No fbc at all for a click ID longer than 500 characters, as in the Meta Pixel")
+  void testProcessRequestClickIdLongerThan500Characters() {
+    Map<String, String[]> queries = new HashMap<String, String[]>();
+    queries.put(Constants.FBCLID_STRING, new String[] {repeat("a", 501)});
+    for (String existing :
+        new String[] {"fb.1.123.abc." + APPENDIX_NO_CHANGE, "fb.1.123.abc", null}) {
+      Map<String, String> cookies = new HashMap<String, String>();
+      if (existing != null) {
+        cookies.put(Constants.FBC_COOKIE_NAME, existing);
+      }
+      List<CookieSetting> result = builder.processRequest("example.com", queries, cookies);
+      assertThat(builder.getFbc()).as(existing).isNull();
+      for (CookieSetting cookie : result) {
+        assertThat(cookie.getName()).as(existing).isNotEqualTo(Constants.FBC_COOKIE_NAME);
+      }
+    }
+
+    queries.put(Constants.FBCLID_STRING, new String[] {repeat("a", 500)});
+    builder.processRequest("example.com", queries, null);
+    assertThat(builder.getFbc()).endsWith("." + repeat("a", 500) + "." + APPENDIX_NET_NEW);
+
+    // The limit applies before dots are escaped.
+    queries.put(Constants.FBCLID_STRING, new String[] {repeat("a.", 250)});
+    builder.processRequest("example.com", queries, null);
+    assertThat(builder.getFbc()).endsWith("." + repeat("a__DOT__", 250) + "." + APPENDIX_NET_NEW);
+  }
+
+  @Test
+  @DisplayName("A click ID outside the Meta Pixel's character set is ignored")
+  void testProcessRequestClickIdOutsidePixelCharacterSet() {
+    for (String clickId :
+        new String[] {"\u65E5\u672C", "\uD83D\uDE00", "a b", "a+b", "a%41", "a/b", "a=b", "a\tb"}) {
+      Map<String, String[]> queries = new HashMap<String, String[]>();
+      queries.put(Constants.FBCLID_STRING, new String[] {clickId});
+      builder.processRequest("example.com", queries, null);
+      assertThat(builder.getFbc()).as(clickId).isNull();
+
+      // Falls back to the referrer, as an absent click ID does.
+      builder.processRequest("example.com", queries, null, "https://example.com/?fbclid=fromRef");
+      assertThat(builder.getFbc()).as(clickId).endsWith(".fromRef." + APPENDIX_NET_NEW);
+    }
+
+    builder.processRequest("example.com", null, null, "https://example.com/?fbclid=a%20b");
+    assertThat(builder.getFbc()).isNull();
+  }
+
+  @Test
+  @DisplayName("Dots in a click ID are stored as __DOT__, as in the Meta Pixel")
+  void testProcessRequestDotsInClickId() {
+    Map<String, String[]> queries = new HashMap<String, String[]>();
+    queries.put(Constants.FBCLID_STRING, new String[] {"a.b.c"});
+    List<CookieSetting> result = builder.processRequest("example.com", queries, null);
+    String fbc = builder.getFbc();
+    assertThat(fbc).matches("fb\\.1\\.\\d+\\.a__DOT__b__DOT__c\\." + APPENDIX_NET_NEW);
+    boolean found = false;
+    for (CookieSetting cookie : result) {
+      if (cookie.getName().equals(Constants.FBC_COOKIE_NAME)) {
+        assertThat(cookie.getValue()).isEqualTo(fbc);
+        found = true;
+      }
+    }
+    assertTrue(found);
+
+    // The same click ID again keeps the existing cookie.
+    String existing = "fb.1.123.a__DOT__b__DOT__c." + APPENDIX_NO_CHANGE;
+    Map<String, String> cookies = new HashMap<String, String>();
+    cookies.put(Constants.FBC_COOKIE_NAME, existing);
+    builder.processRequest("example.com", queries, cookies);
+    assertThat(builder.getFbc()).isEqualTo(existing);
+  }
+
+  private static String repeat(String value, int times) {
+    StringBuilder sb = new StringBuilder();
+    for (int i = 0; i < times; i++) {
+      sb.append(value);
+    }
+    return sb.toString();
+  }
+
   static void assertCookieSettingList(
       List<CookieSetting> comparedList, List<CookieSetting> expectedList) {
     assertThat(comparedList.size()).isEqualTo(expectedList.size());

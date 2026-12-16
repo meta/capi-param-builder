@@ -29,7 +29,7 @@ function processAndCollectParams(url) {
   const fbc = updateClickIdCookieIfNecessary(url);
   const fbp = updateDomainScopedBrowserIdCookieIfNecessary();
 
-  if (fbc != null) {
+  if (fbc != null && fbc !== '') {
     params[CLICKTHROUGH_COOKIE_NAME] = fbc;
   }
   if (fbp != null) {
@@ -61,8 +61,9 @@ async function processAndCollectAllParams(url, getIpFn) {
     const fbc = updateClickIdCookieIfNecessary(url);
     setCollectedFbc(url, fbc);
     updateDomainScopedBrowserIdCookieIfNecessary();
-    // Collect backup click ID from in-app browsers (Extended Browser Properties)
-    await collectAndSetParams(true);
+    // Collect backup click ID from in-app browsers (Extended Browser Properties).
+    // fbc is '' when the click ID is over the length limit: no fbc at all.
+    await collectAndSetParams(true, fbc !== '');
 
     // Set ip
     await updateClientIpAddress(getIpFn);

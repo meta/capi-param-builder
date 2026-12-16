@@ -253,4 +253,41 @@ describe('ebpExtension test', () => {
     expect(result).toEqual(false); // no update on cookie
     expect(document.cookie).toEqual('_fbp=fb.1.123.1234'); // only fbp is set
   });
+  test('collectAndSetParams treats a malformed _fbc as missing', async () => {
+    setup_android();
+    Object.defineProperty(document, 'cookie', {
+      value: '_fbc=fb.1x.123.OLD; _fbp=fb.1.123.1234',
+      writable: true,
+    });
+    const { collectAndSetParams } = require('../ext/ebpExtension.js');
+    const result = await collectAndSetParams(true);
+    expect(result).toEqual(true);
+    expect(document.cookie).toEqual(
+      expect.stringContaining('.androidClickID.' + APPENDIX_NET_NEW_STR)
+    );
+  });
+
+  test('collectAndSetParams leaves the click ID alone when told to', async () => {
+    setup_android();
+    Object.defineProperty(document, 'cookie', {
+      value: '_fbp=fb.1.123.1234',
+      writable: true,
+    });
+    const { collectAndSetParams } = require('../ext/ebpExtension.js');
+    const result = await collectAndSetParams(true, false);
+    expect(result).toEqual(false);
+    expect(document.cookie).toEqual('_fbp=fb.1.123.1234');
+  });
+
+  test('collectAndSetParams ignores an in-app browser click ID over 500 characters', async () => {
+    setup_android(null, 'a'.repeat(501));
+    Object.defineProperty(document, 'cookie', {
+      value: '_fbp=fb.1.123.1234',
+      writable: true,
+    });
+    const { collectAndSetParams } = require('../ext/ebpExtension.js');
+    const result = await collectAndSetParams(true);
+    expect(result).toEqual(false);
+    expect(document.cookie).toEqual('_fbp=fb.1.123.1234');
+  });
 });

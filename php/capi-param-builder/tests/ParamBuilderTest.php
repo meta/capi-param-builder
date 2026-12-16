@@ -861,7 +861,7 @@ final class ParamBuilderTest extends TestCase
         );
     }
 
-    public function testClickIdLongerThan500CharactersIsIgnored()
+    public function testClickIdLongerThan500CharactersDropsFbc()
     {
         $builder = new ParamBuilder();
         $builder->processRequest(
@@ -871,15 +871,22 @@ final class ParamBuilderTest extends TestCase
         );
         $this->assertNull($builder->getFbc());
 
-        $builder->processRequest(
-            'walmart.com',
-            array('fbclid' => str_repeat('a', 501)),
-            array('_fbc' => 'fb.1.123.abc.'.$this->appendix_no_change)
-        );
-        $this->assertSame(
+        // As in the Meta Pixel, the existing cookie is not used either, and a
+        // 4-part cookie is not rewritten.
+        foreach (array(
             'fb.1.123.abc.'.$this->appendix_no_change,
-            $builder->getFbc()
-        );
+            'fb.1.123.abc',
+        ) as $cookie) {
+            $builder->processRequest(
+                'walmart.com',
+                array('fbclid' => str_repeat('a', 501)),
+                array('_fbc' => $cookie)
+            );
+            $this->assertNull($builder->getFbc(), $cookie);
+            foreach ($builder->getCookiesToSet() as $cookie_to_set) {
+                $this->assertNotSame('_fbc', $cookie_to_set->name, $cookie);
+            }
+        }
 
         $builder->processRequest(
             'walmart.com',
@@ -890,6 +897,99 @@ final class ParamBuilderTest extends TestCase
             '.'.str_repeat('a', 500).'.'.$this->appendix_net_new,
             $builder->getFbc()
         );
+
+        // The limit applies to the click ID before dots are escaped.
+        $builder->processRequest(
+            'walmart.com',
+            array('fbclid' => str_repeat('a.', 250)),
+            []
+        );
+        $this->assertStringEndsWith(
+            '.'.str_repeat('a__DOT__', 250).'.'.$this->appendix_net_new,
+            $builder->getFbc()
+        );
+    }
+
+    public function testClickIdOutsidePixelCharacterSetIsIgnored()
+    {
+        foreach (array(
+            "\u{65E5}\u{672C}",
+            "\u{1F600}",
+            'a b',
+            'a+b',
+            'a%41',
+            'a/b',
+            'a=b',
+            "a\tb",
+        ) as $click_id) {
+            $builder = new ParamBuilder();
+            $builder->processRequest(
+                'walmart.com',
+                array('fbclid' => $click_id),
+                []
+            );
+            $this->assertNull($builder->getFbc(), $click_id);
+
+            // Falls back to the referrer, as an absent click ID does.
+            $builder->processRequest(
+                'walmart.com',
+                array('fbclid' => $click_id),
+                [],
+                'https://walmart.com/?fbclid=fromReferer'
+            );
+            $this->assertStringContainsString(
+                '.fromReferer.',
+                $builder->getFbc(),
+                $click_id
+            );
+        }
+
+        // An invalid referrer click ID is ignored the same way.
+        $builder = new ParamBuilder();
+        $builder->processRequest(
+            'walmart.com',
+            [],
+            [],
+            'https://walmart.com/?fbclid=a%20b'
+        );
+        $this->assertNull($builder->getFbc());
+
+        $builder->processRequest(
+            'walmart.com',
+            array('fbclid' => 'Az09_-~'),
+            []
+        );
+        $this->assertStringContainsString('.Az09_-~.', $builder->getFbc());
+    }
+
+    public function testDotsInClickIdAreStoredAsDotEscape()
+    {
+        $builder = new ParamBuilder();
+        $builder->processRequest(
+            'walmart.com',
+            array('fbclid' => 'a.b.c'),
+            []
+        );
+        $fbc = $builder->getFbc();
+        $this->assertSame(
+            1,
+            preg_match(
+                '/^fb\.1\.\d+\.a__DOT__b__DOT__c\.'
+                    .$this->appendix_net_new.'$/',
+                $fbc
+            ),
+            $fbc
+        );
+        $this->assertSame($fbc, $builder->getCookiesToSet()[0]->value);
+
+        // The same click ID again keeps the existing cookie.
+        $existing = 'fb.1.123.a__DOT__b__DOT__c.'.$this->appendix_no_change;
+        $builder->processRequest(
+            'walmart.com',
+            array('fbclid' => 'a.b.c'),
+            array('_fbc' => $existing)
+        );
+        $this->assertSame($existing, $builder->getFbc());
     }
 
     public function testUndecodableFbclidIsIgnored()
@@ -916,27 +1016,6 @@ final class ParamBuilderTest extends TestCase
             [],
             [],
             'https://walmart.com/?fbclid=%E0%A4&fbclid=B'
-        );
-        $this->assertNull($builder->getFbc());
-    }
-
-    public function testClickIdLengthIsCountedInUtf16Units()
-    {
-        // 200 CJK characters: 600 bytes, 200 UTF-16 units (kept by Client JS).
-        $builder = new ParamBuilder();
-        $builder->processRequest(
-            'walmart.com',
-            array('fbclid' => str_repeat("\u{65E5}", 200)),
-            []
-        );
-        $this->assertNotNull($builder->getFbc());
-
-        // 300 emoji: 300 code points, 600 UTF-16 units (ignored by Client JS).
-        $builder = new ParamBuilder();
-        $builder->processRequest(
-            'walmart.com',
-            array('fbclid' => str_repeat("\u{1F600}", 300)),
-            []
         );
         $this->assertNull($builder->getFbc());
     }

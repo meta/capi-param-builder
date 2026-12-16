@@ -218,4 +218,74 @@ describe('Test clientParamBuilder', () => {
     expect(params[CLICKTHROUGH_COOKIE_NAME]).toEqual('');
     expect(getFbc()).toEqual('');
   });
+  function noInAppBrowser() {
+    window.webkit = null;
+    Object.defineProperty(window.navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (X11; Linux x86_64)',
+      writable: true,
+    });
+  }
+
+  test.each(['a%20b', 'a+b', '%E6%97%A5', 'a%2Fb'])(
+    'fbclid=%s, which the Meta Pixel rejects, falls back to the referrer',
+    async (clickId) => {
+      noInAppBrowser();
+      installCookieJar([]);
+      Object.defineProperty(document, 'referrer', {
+        value: 'https://ref.com/?fbclid=fromReferrer',
+        configurable: true,
+      });
+      try {
+        const params = await processAndCollectAllParams(
+          `http://test.com/?fbclid=${clickId}`
+        );
+        expect(params[CLICKTHROUGH_COOKIE_NAME]).toMatch(
+          new RegExp(`^fb\\.0\\.[0-9]+\\.fromReferrer\\.${APPENDIX_NET_NEW_STR}$`)
+        );
+      } finally {
+        delete document.referrer;
+      }
+    }
+  );
+
+  test('no fbc at all for a click ID longer than 500 characters, as in the Meta Pixel', async () => {
+    noInAppBrowser();
+    installCookieJar(['_fbc=fb.1.1700000000000.OLD']);
+    const url = `http://test.com/?fbclid=${'a'.repeat(501)}`;
+    const params = await processAndCollectAllParams(url);
+    expect(params[CLICKTHROUGH_COOKIE_NAME]).toEqual('');
+    expect(params[DOMAIN_SCOPED_BROWSER_ID_COOKIE_NAME]).toMatch(/^fb\.0\./);
+    expect(processAndCollectParams(url)).not.toHaveProperty(
+      CLICKTHROUGH_COOKIE_NAME
+    );
+    // The existing cookie is left as it was.
+    expect(document.cookie).not.toContain('_fbc=fb.0.');
+    expect(document.cookie).not.toContain('_fbc=fb.1.1700000000000.OLD.');
+  });
+
+  test('an in-app browser click ID is not used when the page click ID is over the limit', async () => {
+    setup_android();
+    installCookieJar([]);
+    const params = await processAndCollectAllParams(
+      `http://test.com/?fbclid=${'a'.repeat(501)}`
+    );
+    expect(params[CLICKTHROUGH_COOKIE_NAME]).toEqual('');
+    expect(document.cookie).not.toContain('_fbc=');
+  });
+
+  test('dots in the click ID are stored as __DOT__, as in the Meta Pixel', async () => {
+    noInAppBrowser();
+    installCookieJar([]);
+    let params = await processAndCollectAllParams('http://test.com/?fbclid=a.b.c');
+    expect(params[CLICKTHROUGH_COOKIE_NAME]).toMatch(
+      new RegExp(`^fb\\.0\\.[0-9]+\\.a__DOT__b__DOT__c\\.${APPENDIX_NET_NEW_STR}$`)
+    );
+
+    // The same click ID again keeps the existing cookie.
+    installCookieJar(['_fbc=fb.1.1700000000000.a__DOT__b.Bg']);
+    params = await processAndCollectAllParams('http://test.com/?fbclid=a.b');
+    expect(params[CLICKTHROUGH_COOKIE_NAME]).toEqual(
+      'fb.1.1700000000000.a__DOT__b.Bg'
+    );
+  });
 });
