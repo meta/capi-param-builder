@@ -303,12 +303,13 @@ class ParamBuilder
       # Guard empty/nil host: Ruby's "".split(".") returns [], so naively
       # computing size - 1 would yield -1 and emit malformed `fb.-1.…`
       # cookies. Match Python's behavior: empty host -> nil etld+1, index 0.
-      if host.nil? || host.empty?
+      # A Host with only a port (":80") leaves an empty host name too.
+      host_name = host.nil? ? "" : extract_host_from_http_host(host)
+      if host_name.empty?
         @etld_plus_one = nil
         @sub_domain_index = 0
         return
       end
-      host_name = extract_host_from_http_host(host)
       if is_ip_address(host_name)
         @etld_plus_one = maybe_bracket_ipv6(host_name)
         @sub_domain_index = 0

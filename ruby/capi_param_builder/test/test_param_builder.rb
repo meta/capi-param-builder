@@ -693,6 +693,17 @@ class TestParamBuilder < Minitest::Test
         assert_nil(builder.get_fbc())
     end
 
+    def test_port_only_host_mints_index_zero
+        [":80", "[]:443"].each do |host|
+            builder = ParamBuilder.new(["example.com"])
+            cookie_to_update = builder.process_request(
+                host, {"fbclid"=>"abc"}, {})
+            assert builder.get_fbp().start_with?("fb.0."), host
+            assert builder.get_fbc().start_with?("fb.0."), host
+            assert_equal([nil, nil], cookie_to_update.map(&:domain))
+        end
+    end
+
     def assert_contains(expected_substring, string)
         assert string.include?(expected_substring)
     end
