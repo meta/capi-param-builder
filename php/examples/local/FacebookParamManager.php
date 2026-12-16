@@ -39,20 +39,10 @@ final class FacebookParamManager
 
     public function processThisRequest()
     {
-        $this->paramBuilder->processRequest(
-            $_SERVER['HTTP_HOST'],
-            $_GET,
-            $_COOKIE,
-            $_SERVER['HTTP_REFERER'] ?? null,
-            $_SERVER['HTTP_X_FORWARDED_FOR'] ?? null,
-            $_SERVER['REMOTE_ADDR'] ?? null
-        );
-        // Optional:
-        // $this->paramBuilder->processRequest(
-        //     $_SERVER['HTTP_HOST'],
-        //     $_GET,
-        //     $_COOKIE,
-        // );
+        // Reads the raw query string and Cookie header from $_SERVER, so a
+        // repeated fbclid or _fbc resolves to the first value, as in Client JS.
+        // $_GET and $_COOKIE have already dropped the other values.
+        $this->paramBuilder->processRequestFromContext();
 
         // check cookies consent and write to cookie
         if ($this->hasCookiesConsent()) {

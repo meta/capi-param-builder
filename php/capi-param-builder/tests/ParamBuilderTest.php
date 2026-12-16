@@ -861,6 +861,118 @@ final class ParamBuilderTest extends TestCase
         );
     }
 
+    public function testClickIdLongerThan500CharactersIsIgnored()
+    {
+        $builder = new ParamBuilder();
+        $builder->processRequest(
+            'walmart.com',
+            array('fbclid' => str_repeat('a', 501)),
+            []
+        );
+        $this->assertNull($builder->getFbc());
+
+        $builder->processRequest(
+            'walmart.com',
+            array('fbclid' => str_repeat('a', 501)),
+            array('_fbc' => 'fb.1.123.abc.'.$this->appendix_no_change)
+        );
+        $this->assertSame(
+            'fb.1.123.abc.'.$this->appendix_no_change,
+            $builder->getFbc()
+        );
+
+        $builder->processRequest(
+            'walmart.com',
+            array('fbclid' => str_repeat('a', 500)),
+            []
+        );
+        $this->assertStringEndsWith(
+            '.'.str_repeat('a', 500).'.'.$this->appendix_net_new,
+            $builder->getFbc()
+        );
+    }
+
+    public function testUndecodableFbclidIsIgnored()
+    {
+        foreach (array('fbclid=%E0%A4%A', 'fbclid=%ZZ&fbclid=B') as $query) {
+            $builder = new ParamBuilder();
+            $builder->processRequestFromContext(array(
+                'HTTP_HOST' => 'walmart.com',
+                'QUERY_STRING' => $query,
+            ));
+            $this->assertNull($builder->getFbc(), $query);
+        }
+
+        $builder = new ParamBuilder();
+        $builder->processRequest(
+            'walmart.com',
+            array('fbclid' => "\xE0\xA4"),
+            []
+        );
+        $this->assertNull($builder->getFbc());
+
+        $builder->processRequest(
+            'walmart.com',
+            [],
+            [],
+            'https://walmart.com/?fbclid=%E0%A4&fbclid=B'
+        );
+        $this->assertNull($builder->getFbc());
+    }
+
+    public function testClickIdLengthIsCountedInUtf16Units()
+    {
+        // 200 CJK characters: 600 bytes, 200 UTF-16 units (kept by Client JS).
+        $builder = new ParamBuilder();
+        $builder->processRequest(
+            'walmart.com',
+            array('fbclid' => str_repeat("\u{65E5}", 200)),
+            []
+        );
+        $this->assertNotNull($builder->getFbc());
+
+        // 300 emoji: 300 code points, 600 UTF-16 units (ignored by Client JS).
+        $builder = new ParamBuilder();
+        $builder->processRequest(
+            'walmart.com',
+            array('fbclid' => str_repeat("\u{1F600}", 300)),
+            []
+        );
+        $this->assertNull($builder->getFbc());
+    }
+
+    public function testUndecodableFirstFbcCookieStillWins()
+    {
+        // Kept raw, as Client JS reads it; the second cookie must not win.
+        $builder = new ParamBuilder();
+        $builder->processRequestFromContext(array(
+            'HTTP_HOST' => 'walmart.com',
+            'HTTP_COOKIE' => '_fbc=fb.1.123.A%E0; _fbc=fb.1.123.BBB',
+        ));
+        $this->assertStringStartsWith('fb.1.123.A%E0.', $builder->getFbc());
+
+        // Already urldecoded by PHP (`$_COOKIE`): invalid UTF-8 is rejected.
+        $builder = new ParamBuilder();
+        $builder->processRequest(
+            'walmart.com',
+            [],
+            array('_fbc' => "fb.1.123.A\xE0")
+        );
+        $this->assertNull($builder->getFbc());
+        $builder->processRequest('walmart.com', [], array('_fbc' => ['x']));
+        $this->assertNull($builder->getFbc());
+    }
+
+    public function testFbclidZeroIsAccepted()
+    {
+        $builder = new ParamBuilder();
+        $builder->processRequest('walmart.com', array('fbclid' => '0'), []);
+        $this->assertStringEndsWith(
+            '.0.'.$this->appendix_net_new,
+            $builder->getFbc()
+        );
+    }
+
     public function testCookiesWithUnknownShortAppendixAreRejected()
     {
         foreach (array('zz', 'AAAAAAA', 'AAAAAAAAA') as $appendix) {

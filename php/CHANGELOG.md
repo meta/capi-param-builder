@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file.
 
 - DOB normalization drops impossible calendar dates (for example `02-31-1999` or `02-29-2023`) instead of normalizing them; the day must exist in the given month and year.
 - Accept `_fbc` and `_fbp` cookies whose appendix is any 8 characters, as Client JS, the other server SDKs and Meta's cookie parser do ([#45](https://github.com/facebook/capi-param-builder/issues/45)). v1.3.2 rejected these cookies, so the server dropped click IDs the browser kept. `_fbi` appendix validation is unchanged.
+- Ignore an `fbclid` value with a malformed percent-escape or invalid UTF-8, as Client JS does. Before, the FBC could carry bytes that `json_encode()` rejects. A cookie value that does not decode to valid UTF-8 is kept raw, as Client JS reads it, and an `_fbc` / `_fbp` that is not a valid UTF-8 string (for example from an already-decoded `$_COOKIE`) is rejected.
+- Ignore `fbclid` values longer than 500 UTF-16 code units, as Client JS counts them, and accept `fbclid=0`, which Client JS also accepts ([#45](https://github.com/facebook/capi-param-builder/issues/45)). The examples now call `processRequestFromContext`, because `$_GET` has already dropped all but the last repeated `fbclid`.
 - Resolve ambiguous click-ID inputs the same way as Client JS ([#45](https://github.com/facebook/capi-param-builder/issues/45)): the first `fbclid` query parameter and the first `_fbc` cookie win, array-style parameters such as `fbclid[0]` are ignored instead of becoming the string `Array`, and `_fbc` / `_fbp` cookies must have the `fb.<digits>.<digits>.<payload>` structure.
 
 ## v1.3.2

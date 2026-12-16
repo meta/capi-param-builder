@@ -126,7 +126,9 @@ $cookie_to_set = $param_builder->processRequestFromContext(); // reads from $_SE
 ```
 
 **Deprecated:** `processRequest` is still supported but deprecated. It does not
-construct `event_source_url`. Prefer `processRequestFromContext` above.
+construct `event_source_url`. Prefer `processRequestFromContext` above. It also
+cannot see repeated parameters: PHP's `$_GET` keeps the last of repeated `fbclid`
+values, while Client JS and `processRequestFromContext` use the first.
 
 ```
 $param_builder->processRequest(

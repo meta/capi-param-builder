@@ -36,7 +36,17 @@ class RequestContextAdaptor
             if ($key === '' || array_key_exists($key, $params)) {
                 continue;
             }
-            $params[$key] = urldecode($parts[1] ?? '');
+            $raw_value = $parts[1] ?? '';
+            $value = urldecode($raw_value);
+            // A malformed escape or invalid UTF-8 makes the value empty, as
+            // Client JS decodeURIComponent() does; the key still counts.
+            if (
+                preg_match('/%(?![0-9A-Fa-f]{2})/', $raw_value)
+                || preg_match('//u', $value) !== 1
+            ) {
+                $value = '';
+            }
+            $params[$key] = $value;
         }
         return $params;
     }
@@ -120,7 +130,13 @@ class RequestContextAdaptor
                             continue;
                         }
                         // rawurldecode preserves literal `+`; urldecode does not.
-                        $cookies[$key] = rawurldecode(trim($parts[1]));
+                        // A value that does not decode to valid UTF-8 is kept
+                        // raw, as Client JS reads it.
+                        $raw_value = trim($parts[1]);
+                        $value = rawurldecode($raw_value);
+                        $cookies[$key] = preg_match('//u', $value) === 1
+                            ? $value
+                            : $raw_value;
                     }
                 } elseif (!empty($_COOKIE)) {
                     // NOTE: PHP has already urldecoded $_COOKIE at request

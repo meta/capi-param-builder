@@ -54,12 +54,6 @@ class CookieSubscriber implements EventSubscriberInterface {
   public function onKernelRequest(RequestEvent $event) {
     $request = $event->getRequest();
 
-    // Get HTTP_HOST equivalent.
-    $http_host = $request->getHost();
-
-    // Get GET parameters equivalent.
-    $get_params = $request->query->all();
-
     // Get COOKIE values equivalent.
     $cookies = $request->cookies->all();
 
@@ -71,11 +65,11 @@ class CookieSubscriber implements EventSubscriberInterface {
     }
 
     if($this->cookieAgreed){
-        $this->param_builder->processRequest(
-          $http_host,
-          $get_params,
-          $cookies
-      );
+        // The server bag carries the raw query string and Cookie header, so a
+        // repeated fbclid or _fbc resolves to the first value, as in Client JS.
+        $this->param_builder->processRequestFromContext(
+          $request->server->all()
+        );
     }
   }
 

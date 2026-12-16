@@ -125,6 +125,11 @@ final class ParamBuilder
             return null;
         }
         $cookie_value = $cookie[$cookie_name];
+        // `$_COOKIE` can hold arrays (`_fbc[0]=…`) and, being urldecoded by
+        // PHP, invalid UTF-8 that json_encode() rejects.
+        if (!is_string($cookie_value) || preg_match('//u', $cookie_value) !== 1) {
+            return null;
+        }
         $slices = explode(".", $cookie_value);
         $slice_length = count($slices);
         $updated_cookie = null;
@@ -236,24 +241,38 @@ final class ParamBuilder
                 );
             }
         }
-        if (!empty($param_value)) {
-            return $param_value;
+        // Client JS ignores click IDs longer than 500 UTF-16 code units.
+        if (
+            $param_value === ''
+            || self::utf16Length($param_value) > MAX_CLICK_ID_LENGTH
+        ) {
+            return null;
         }
-        return null;
+        return $param_value;
     }
 
-    // Array-style params (fbclid[0]=...) are rejected, as in Client JS.
+    // Length of a valid UTF-8 string in UTF-16 code units: one per code
+    // point, two for code points above U+FFFF. Needs PCRE only, no mbstring.
+    private static function utf16Length($value)
+    {
+        return preg_match_all('/./su', $value)
+            + preg_match_all('/[\x{10000}-\x{10FFFF}]/u', $value);
+    }
+
+    // Array-style params (fbclid[0]=...) are rejected, as in Client JS, and so
+    // is invalid UTF-8, which json_encode() cannot send.
     private static function isNonEmptyString($params, $key)
     {
         return is_array($params)
             && isset($params[$key])
             && is_string($params[$key])
-            && $params[$key] !== '';
+            && $params[$key] !== ''
+            && preg_match('//u', $params[$key]) === 1;
     }
 
     private function shouldUpdateFbc($new_fbc_payload)
     {
-        if (empty($new_fbc_payload)) {
+        if ($new_fbc_payload === null || $new_fbc_payload === '') {
             return false;
         }
         if (empty($this->fbc)) {
