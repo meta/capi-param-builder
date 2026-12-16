@@ -55,7 +55,8 @@ class ParamBuilder
     if input.is_a?(Array)
       @domain_list = []
       input.each do |domain_item|
-        @domain_list.push(extract_host_from_http_host(domain_item.downcase))
+        @domain_list.push(
+          extract_host_from_http_host(to_valid_utf8(domain_item).downcase))
       end
     elsif input.is_a?(EtldPlusOneResolver)
       @etld_plus_one_resolver = input
@@ -182,9 +183,37 @@ class ParamBuilder
     return new_fbc_payload
   end
 
+  # Visitor input can hold bytes that are not UTF-8 (a raw byte in Host or
+  # Referer). Replace them with U+FFFD, as the Node and Python SDKs decode
+  # them, so every returned value can be serialized as JSON. Every string
+  # comes back as UTF-8, so values from different sources can be joined and
+  # compared.
+  private def to_valid_utf8(value)
+    return value unless value.is_a?(String)
+    return value if value.encoding == Encoding::UTF_8 && value.valid_encoding?
+    if value.encoding != Encoding::BINARY && value.valid_encoding?
+      begin
+        return value.encode(
+          Encoding::UTF_8, invalid: :replace, undef: :replace)
+      rescue EncodingError
+        # No converter for this encoding: read its bytes as UTF-8 below.
+      end
+    end
+    utf8 = value.dup.force_encoding(Encoding::UTF_8)
+    utf8.valid_encoding? ? utf8 : utf8.scrub
+  end
+
   def process_request(host, queries, cookies, referer=nil)
+    utf8_host = to_valid_utf8(host)
+    # A custom resolver gets the host string the server delivered when its
+    # bytes are already valid UTF-8 (Puma's BINARY strings), so a lookup keyed
+    # by the server's own strings still matches.
+    resolver_host =
+      utf8_host.is_a?(String) && utf8_host.b == host.b ? host : utf8_host
+    host = utf8_host
+    referer = to_valid_utf8(referer)
     @event_source_url = nil
-    compute_etld_plus_one_for_host(host)
+    compute_etld_plus_one_for_host(host, resolver_host)
     @cookie_to_set_dict = {}
     @cookie_to_set = Set.new()
     @fbc = pre_process_cookies(cookies, FBC_NAME)
@@ -268,7 +297,7 @@ class ParamBuilder
     return @event_source_url
   end
 
-  private def compute_etld_plus_one_for_host(host)
+  private def compute_etld_plus_one_for_host(host, resolver_host)
     if @etld_plus_one.nil? || @host.nil?
       @host = host
       # Guard empty/nil host: Ruby's "".split(".") returns [], so naively
@@ -284,7 +313,7 @@ class ParamBuilder
         @etld_plus_one = maybe_bracket_ipv6(host_name)
         @sub_domain_index = 0
       else
-        @etld_plus_one = get_etld_plus_one(host_name)
+        @etld_plus_one = get_etld_plus_one(host_name, resolver_host)
         @sub_domain_index = @etld_plus_one.split(".").size - 1
       end
     end
@@ -332,9 +361,10 @@ class ParamBuilder
     return host
   end
 
-  private def get_etld_plus_one(host_name)
+  private def get_etld_plus_one(host_name, resolver_host)
     if !@etld_plus_one_resolver.nil?
-      return @etld_plus_one_resolver.resolve(host_name)
+      return to_valid_utf8(@etld_plus_one_resolver.resolve(
+        extract_host_from_http_host(resolver_host)))
     elsif !@domain_list.nil?
         @domain_list.each do |domain|
           normalized_host_name = host_name.downcase
@@ -355,9 +385,9 @@ class ParamBuilder
     return nil if data.host.nil? || data.host.empty?
     return nil if data.scheme.nil? || data.scheme.empty?
 
-    url = "#{data.scheme.downcase}://#{data.host}"
+    url = "#{to_valid_utf8(data.scheme).downcase}://#{to_valid_utf8(data.host)}"
     if !data.request_uri.nil? && !data.request_uri.empty?
-      url += data.request_uri
+      url += to_valid_utf8(data.request_uri)
     end
     if url.is_a?(String) && !url.empty?
       url = "#{url}.#{@appendix_net_new}"

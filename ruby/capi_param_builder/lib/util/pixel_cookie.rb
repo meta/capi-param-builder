@@ -18,6 +18,9 @@ module PixelCookie
   # Client JS, PHP, Node and Meta's cookie parser.
   def self.well_formed?(value)
     return false unless value.is_a?(String)
+    # A value passed in by hand (Rack's decoded cookies) can hold invalid
+    # UTF-8, which split would raise on; PHP rejects it the same way.
+    return false unless value.dup.force_encoding(Encoding::UTF_8).valid_encoding?
     # -1 keeps trailing empty parts, so `fb.1.123.abc.` has an empty appendix.
     parts = value.split(".", -1)
     return false if parts.size < MIN_PAYLOAD_SPLIT_LENGTH || \

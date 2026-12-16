@@ -473,3 +473,140 @@ class TestEdgeCases < Minitest::Test
     assert_equal(2, cookies.size)
   end
 end
+
+# =============================================================================
+# Invalid UTF-8 in visitor input is replaced with U+FFFD
+# =============================================================================
+class TestInvalidUtf8Input < Minitest::Test
+  # An fbclid with invalid UTF-8 is already ignored (Pixel character set).
+  def test_host_referer_and_uri_with_raw_invalid_bytes
+    builder = ParamBuilder.new(["example.com"])
+    cookies = builder.process_request_from_context(
+      "HTTP_HOST" => "sh\xFFp.example.com".b, "rack.url_scheme" => "https",
+      "REQUEST_URI" => "/p\xFF".b,
+      "HTTP_REFERER" => "https://shop.example.com/r\xFF?fbclid=IwARref".b
+    )
+    assert_equal(
+      "https://sh\uFFFDp.example.com/p\uFFFD.#{APPENDIX_NET_NEW_V1_0_1}",
+      builder.get_event_source_url
+    )
+    assert_equal(
+      "https://shop.example.com/r\uFFFD?fbclid=IwARref.#{APPENDIX_NO_CHANGE_V1_0_1}",
+      builder.get_referrer_url
+    )
+    assert_match(/\.IwARref\./, builder.get_fbc)
+    assert_equal("example.com", cookie_by_name(cookies, "_fbp").domain)
+    [builder.get_event_source_url, builder.get_referrer_url].each do |value|
+      assert_equal(Encoding::UTF_8, value.encoding)
+      assert(value.valid_encoding?, value.inspect)
+    end
+  end
+
+  def test_cookie_with_invalid_utf8_passed_by_hand_is_rejected
+    builder = ParamBuilder.new(["example.com"])
+    cookies = builder.process_request(
+      "shop.example.com", {},
+      { "_fbp" => "fb.1.1700000000000.\xFF".dup.force_encoding("UTF-8") }
+    )
+    assert(builder.get_fbp.end_with?(".#{APPENDIX_NET_NEW_V1_0_1}"))
+    assert(builder.get_fbp.valid_encoding?)
+    refute_nil(cookie_by_name(cookies, "_fbp"))
+  end
+
+  # Puma and other Rack servers pass env strings as BINARY.
+  def test_binary_invalid_host_with_valid_non_ascii_uri
+    assert_event_source_url(
+      "sh\xFFp.example.com".b, "/caf\xC3\xA9".b,
+      "https://sh\uFFFDp.example.com/café")
+  end
+
+  def test_binary_valid_non_ascii_host_with_invalid_uri
+    assert_event_source_url(
+      "caf\xC3\xA9.example.com".b, "/p\xFF".b,
+      "https://café.example.com/p\uFFFD")
+  end
+
+  def test_utf8_invalid_host_with_valid_non_ascii_uri
+    assert_event_source_url(
+      "sh\xFFp.example.com".dup.force_encoding("UTF-8"), "/café",
+      "https://sh\uFFFDp.example.com/café")
+  end
+
+  def test_utf8_valid_non_ascii_host_with_invalid_uri
+    assert_event_source_url(
+      "café.example.com", "/p\xFF".dup.force_encoding("UTF-8"),
+      "https://café.example.com/p\uFFFD")
+  end
+
+  # A non-browser client can send raw UTF-8 in Host; Puma hands it over as
+  # BINARY, and the app may build its domain list from BINARY strings too.
+  def test_binary_non_ascii_host_with_binary_domain_list
+    builder = ParamBuilder.new(["bücher.de".b])
+    cookies = builder.process_request_from_context(
+      "HTTP_HOST" => "www.bücher.de".b, "rack.url_scheme" => "https")
+    fbp = cookie_by_name(cookies, "_fbp")
+    assert_equal("bücher.de", fbp.domain)
+    assert_match(/\Afb\.1\./, fbp.value)
+  end
+
+  # A custom resolver gets the host as the server delivered it, so a lookup
+  # keyed by those same BINARY bytes still matches.
+  def test_custom_resolver_gets_the_host_as_delivered
+    resolver = Class.new(EtldPlusOneResolver) do
+      def resolve(host_name)
+        { "www.bücher.de".b => "bücher.de".b }.fetch(host_name, host_name)
+      end
+    end.new
+    builder = ParamBuilder.new(resolver)
+    cookies = builder.process_request_from_context(
+      "HTTP_HOST" => "www.bücher.de".b, "rack.url_scheme" => "https")
+    fbp = cookie_by_name(cookies, "_fbp")
+    assert_equal("bücher.de", fbp.domain)
+    assert_match(/\Afb\.1\./, fbp.value)
+  end
+
+  def test_custom_resolver_gets_utf8_copy_of_an_invalid_host
+    resolver = Class.new(EtldPlusOneResolver) do
+      def resolve(host_name)
+        host_name.split(".", 2)[1]
+      end
+    end.new
+    cookies = ParamBuilder.new(resolver).process_request_from_context(
+      "HTTP_HOST" => "www.b\xFFcher.de".b, "rack.url_scheme" => "https")
+    domain = cookie_by_name(cookies, "_fbp").domain
+    assert_equal("b\uFFFDcher.de", domain)
+    assert_equal(Encoding::UTF_8, domain.encoding)
+  end
+
+  def test_binary_non_ascii_scheme_with_non_ascii_host
+    builder = ParamBuilder.new(["example.com"])
+    builder.process_request_from_context(
+      "HTTP_HOST" => "caf\xC3\xA9.example.com".b,
+      "REQUEST_SCHEME" => "http\xC3\xA9".b, "REQUEST_URI" => "/p")
+    url = builder.get_event_source_url
+    assert_equal("httpé://café.example.com/p.#{APPENDIX_NET_NEW_V1_0_1}", url)
+    assert_equal(Encoding::UTF_8, url.encoding)
+  end
+
+  def test_iso_8859_1_host_with_utf8_request_uri
+    assert_event_source_url(
+      "www.b\xFCcher.de".dup.force_encoding("ISO-8859-1"), "/ü",
+      "https://www.bücher.de/ü")
+  end
+
+  def test_valid_utf8_string_comes_back_as_the_same_object
+    value = "café.example.com"
+    assert_same(value, ParamBuilder.new.send(:to_valid_utf8, value))
+  end
+
+  private def assert_event_source_url(host, request_uri, expected)
+    builder = ParamBuilder.new(["example.com"])
+    builder.process_request_from_context(
+      "HTTP_HOST" => host, "rack.url_scheme" => "https",
+      "REQUEST_URI" => request_uri)
+    url = builder.get_event_source_url
+    assert_equal("#{expected}.#{APPENDIX_NET_NEW_V1_0_1}", url)
+    assert_equal(Encoding::UTF_8, url.encoding)
+    assert(url.valid_encoding?, url.inspect)
+  end
+end
