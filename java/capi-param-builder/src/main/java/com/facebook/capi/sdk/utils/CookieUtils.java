@@ -155,39 +155,10 @@ public class CookieUtils {
       return null;
     }
     String cookieValue = cookies.get(cookieName);
-    if (cookieValue == null) {
+    if (!isWellFormedPixelCookie(cookieValue)) {
       return null;
     }
-    // Validation check. -1 keeps trailing empty parts, so `fb.1.123.abc.` has an
-    // empty appendix and `fb.1.123.` an empty payload, as in the other SDKs.
-    String[] split = cookieValue.split("\\.", -1);
-    int splitLength = split.length;
-    if (splitLength < Constants.MIN_PAYLOAD_SPLIT_LENGTH
-        || splitLength > Constants.MAX_PAYLOAD_WITH_LANGUAGE_TOKEN_LENGTH) {
-      return null;
-    }
-    // Invalid core structure, as in Client JS, PHP and Node:
-    // fb.<subdomain index>.<creation time>.<payload>
-    if (!FB_PREFIX.equals(split[0])
-        || !DIGITS.matcher(split[1]).matches()
-        || !DIGITS.matcher(split[2]).matches()
-        || split[3].isEmpty()) {
-      return null;
-    }
-
-    // Invalid language token
-    if (splitLength == Constants.MAX_PAYLOAD_WITH_LANGUAGE_TOKEN_LENGTH) {
-      String appendixValue = split[Constants.MAX_PAYLOAD_WITH_LANGUAGE_TOKEN_LENGTH - 1];
-      if (appendixValue.length() == APPENDIX_LENGTH_V1) {
-        if (!Arrays.asList(Constants.SUPPORTED_LANGUAGES_TOKEN).contains(appendixValue)) {
-          return null;
-        }
-      } else if (appendixValue.length() != APPENDIX_LENGTH_V2) {
-        return null;
-      }
-    }
-
-    if (splitLength == Constants.MIN_PAYLOAD_SPLIT_LENGTH) {
+    if (cookieValue.split("\\.", -1).length == Constants.MIN_PAYLOAD_SPLIT_LENGTH) {
       String updatedCookie = cookieValue + "." + this.APPENDIX_NO_CHANGE;
       updatedCookieMap.put(
           cookieName,
@@ -196,6 +167,42 @@ public class CookieUtils {
       return updatedCookie;
     }
     return cookieValue;
+  }
+
+  /**
+   * Whether a {@code _fbc} / {@code _fbp} value has the structure {@link #preprocessCookies}
+   * accepts: {@code fb.<subdomain index>.<creation time>.<payload>[.<appendix>]}, as in Client JS
+   * and Meta's cookie parser.
+   *
+   * @param value cookie value
+   * @return true when the value is well-formed
+   */
+  public static boolean isWellFormedPixelCookie(String value) {
+    if (value == null) {
+      return false;
+    }
+    // -1 keeps trailing empty parts, so `fb.1.123.abc.` has an empty appendix and `fb.1.123.` an
+    // empty payload, as in the other SDKs.
+    String[] split = value.split("\\.", -1);
+    int splitLength = split.length;
+    if (splitLength < Constants.MIN_PAYLOAD_SPLIT_LENGTH
+        || splitLength > Constants.MAX_PAYLOAD_WITH_LANGUAGE_TOKEN_LENGTH) {
+      return false;
+    }
+    if (!FB_PREFIX.equals(split[0])
+        || !DIGITS.matcher(split[1]).matches()
+        || !DIGITS.matcher(split[2]).matches()
+        || split[3].isEmpty()) {
+      return false;
+    }
+    if (splitLength == Constants.MIN_PAYLOAD_SPLIT_LENGTH) {
+      return true;
+    }
+    String appendixValue = split[Constants.MAX_PAYLOAD_WITH_LANGUAGE_TOKEN_LENGTH - 1];
+    if (appendixValue.length() == APPENDIX_LENGTH_V1) {
+      return Arrays.asList(Constants.SUPPORTED_LANGUAGES_TOKEN).contains(appendixValue);
+    }
+    return appendixValue.length() == APPENDIX_LENGTH_V2;
   }
 
   /**

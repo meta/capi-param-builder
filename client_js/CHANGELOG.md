@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 - `processAndCollectAllParams` and `getFbc` return an empty string for a malformed `_fbc` cookie instead of the raw value, matching the server SDKs, which return `null`.
 - A malformed percent-escape in `fbclid` (for example a truncated `%E0`) is treated as an empty value instead of making `processAndCollectAllParams` reject with `URIError` before `_fbp` and `_fbi` are collected.
 - `_fbc` / `_fbp` cookies whose subdomain index or creation time is not all digits (for example `fb.1x.<time>.<click id>`) are now rejected, as the server SDKs and Meta's cookie parser do, instead of being rewritten as valid cookies.
+- A malformed `_fbp` listed first no longer hides a valid one ([#45](https://github.com/facebook/capi-param-builder/issues/45)). The SDK refreshes the first `_fbp` that parses and mints a new one only when none does; before, it minted a new browser ID on every page load and overwrote the valid cookie. `getFbp` and `processAndCollectAllParams` return that `_fbp`, or an empty string when none parses, as `getFbc` does for `_fbc` (they returned the first cookie as is). `_fbc` still uses the first cookie, as the Meta Pixel does.
+- A new `_fbc` / `_fbp` counts as written only when that exact value reads back. Before, any existing cookie with the same name passed the check, so with only a malformed `_fbp` present the first attempt (refused by the browser for the public suffix, such as `.com`) counted as stored: the new browser ID was never saved and the next page load minted another.
 
 ## Version v1.3.3
 

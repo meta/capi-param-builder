@@ -352,6 +352,25 @@ public class ParamBuilderTest {
     assertThat(builder.getFbc()).isEqualTo(existing);
   }
 
+  @Test
+  @DisplayName("A malformed _fbp listed first does not make ParamBuilder replace the valid one")
+  void testProcessRequestFromContextMalformedFirstFbp() {
+    String valid = "fb.1.1700000000000.987654321." + APPENDIX_NO_CHANGE;
+    Map<String, String> env = new HashMap<String, String>();
+    env.put("HTTP_HOST", "example.com");
+    env.put("HTTP_COOKIE", "_fbp=fb.1.123.456.AQYBAQIAX; _fbp=" + valid);
+    List<CookieSetting> result = builder.processRequestFromContext(env);
+    assertThat(builder.getFbp()).isEqualTo(valid);
+    for (CookieSetting cookie : result) {
+      assertThat(cookie.getName()).isNotEqualTo(Constants.FBP_COOKIE_NAME);
+    }
+
+    // Only when no _fbp is well-formed is a new one minted.
+    env.put("HTTP_COOKIE", "_fbp=fb.1.123.456.AQYBAQIAX; _fbp=junk");
+    builder.processRequestFromContext(env);
+    assertThat(builder.getFbp()).endsWith("." + APPENDIX_NET_NEW);
+  }
+
   private static String repeat(String value, int times) {
     StringBuilder sb = new StringBuilder();
     for (int i = 0; i < times; i++) {

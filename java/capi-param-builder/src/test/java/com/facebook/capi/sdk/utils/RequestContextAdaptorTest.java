@@ -414,6 +414,69 @@ public class RequestContextAdaptorTest {
     assertThat(result.cookies.get("_fbc")).isEqualTo("fb.1.1700000000000.AAA");
   }
 
+  private static final String VALID_FBP = "fb.1.1700000000000.987654321.AQYBAQIA";
+
+  @Test
+  @DisplayName("Cookie: the first well-formed _fbp wins over a malformed one listed first")
+  void testCookieFirstWellFormedFbpWins() {
+    // Wrong appendix length, quoted, empty payload: none hides the valid one.
+    Map<String, String> env = new HashMap<String, String>();
+    env.put(
+        "HTTP_COOKIE",
+        "_fbp=fb.1.123.456.AQYBAQIAX; _fbp=\"fb.1.123.456.AQYBAQIA\"; _fbp=fb.1.123.; _fbp="
+            + VALID_FBP
+            + "; _fbp=fb.1.1700000000001.111");
+    assertThat(RequestContextAdaptor.extract(env).cookies.get("_fbp")).isEqualTo(VALID_FBP);
+
+    // With no well-formed _fbp, the first one is kept.
+    env.put("HTTP_COOKIE", "_fbp=junk; _fbp=fb.x.1.2");
+    assertThat(RequestContextAdaptor.extract(env).cookies.get("_fbp")).isEqualTo("junk");
+
+    // _fbc stays first-wins, as in Client JS and the Meta Pixel.
+    env.put("HTTP_COOKIE", "_fbc=junk; _fbc=fb.1.123.A");
+    assertThat(RequestContextAdaptor.extract(env).cookies.get("_fbc")).isEqualTo("junk");
+  }
+
+  @Test
+  @DisplayName("Servlet: the first well-formed _fbp Cookie wins")
+  void testServletFirstWellFormedFbpWins() {
+    FakeCookie[] cookies =
+        new FakeCookie[] {
+          new FakeCookie("_fbp", "fb.1.123.456.AQYBAQIAX"),
+          new FakeCookie("_fbp", VALID_FBP),
+          new FakeCookie("_fbc", "junk"),
+          new FakeCookie("_fbc", "fb.1.123.A"),
+        };
+    PlainDataObject result =
+        RequestContextAdaptor.extract(new FakeServletRequest(null, null, null, cookies));
+    assertThat(result.cookies.get("_fbp")).isEqualTo(VALID_FBP);
+    assertThat(result.cookies.get("_fbc")).isEqualTo("junk");
+  }
+
+  @Test
+  @DisplayName("WebFlux: the first well-formed _fbp HttpCookie wins")
+  void testWebFluxFirstWellFormedFbpWins() {
+    Map<String, List<FakeWebFluxCookie>> cookies = new HashMap<String, List<FakeWebFluxCookie>>();
+    cookies.put(
+        "_fbp",
+        Arrays.asList(
+            new FakeWebFluxCookie("_fbp", "fb.1.123.456.AQYBAQIAX"),
+            new FakeWebFluxCookie("_fbp", VALID_FBP)));
+    cookies.put(
+        "_fbc",
+        Arrays.asList(
+            new FakeWebFluxCookie("_fbc", "junk"), new FakeWebFluxCookie("_fbc", "fb.1.123.A")));
+    PlainDataObject result =
+        RequestContextAdaptor.extract(
+            new FakeWebFluxRequest(
+                new FakeHttpHeaders(new HashMap<String, String>()),
+                new FakeUri(null),
+                null,
+                cookies));
+    assertThat(result.cookies.get("_fbp")).isEqualTo(VALID_FBP);
+    assertThat(result.cookies.get("_fbc")).isEqualTo("junk");
+  }
+
   @Test
   @DisplayName("Query: a value that fails to decode keeps its position as an empty string")
   void testQueryUndecodableValueKeepsPosition() {

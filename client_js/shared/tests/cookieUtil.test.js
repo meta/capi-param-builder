@@ -114,6 +114,56 @@ describe('Test cookieUtil', () => {
     );
   });
 
+  describe('when a malformed cookie with the same name exists', () => {
+    let storedCookies;
+    let rejectDomain;
+    beforeEach(() => {
+      storedCookies = ['_fbp=fb.1.123.456.AQYBAQIAX'];
+      // Browsers refuse a cookie for a public suffix such as `.com`.
+      rejectDomain = (domain) => domain === '.com';
+      Object.defineProperty(document, 'cookie', {
+        configurable: true,
+        get: () => storedCookies.join('; '),
+        set: (cookie) => {
+          const domain = cookie.match(/domain=([^;]*);/)[1];
+          if (!rejectDomain(domain)) {
+            storedCookies.push(cookie.split(';')[0]);
+          }
+        },
+      });
+    });
+
+    test('writeNewCookie skips a domain the browser refused', () => {
+      const newCookie = writeNewCookie('_fbp', '123');
+      expect(newCookie).toMatch(/^fb\.1\.\d+\.123\./);
+      expect(storedCookies).toContain('_fbp=' + newCookie);
+    });
+
+    test('writeNewCookie returns null when no write is stored', () => {
+      rejectDomain = () => true;
+      expect(writeNewCookie('_fbp', '123')).toBeNull();
+    });
+
+    test('updateDomainScopedBrowserIdCookieIfNecessary stores the new _fbp', () => {
+      const fbp = updateDomainScopedBrowserIdCookieIfNecessary();
+      expect(fbp).toMatch(/^fb\.1\./);
+      expect(storedCookies).toContain('_fbp=' + fbp);
+    });
+
+    test('updateDomainScopedBrowserIdCookieIfNecessary keeps a valid _fbp listed second', () => {
+      storedCookies.push('_fbp=fb.1.1700000000000.987654321.Bg');
+      expect(updateDomainScopedBrowserIdCookieIfNecessary()).toEqual(
+        'fb.1.1700000000000.987654321.Bg'
+      );
+      // Refreshed in place; no new browser ID is minted.
+      expect(storedCookies).toEqual([
+        '_fbp=fb.1.123.456.AQYBAQIAX',
+        '_fbp=fb.1.1700000000000.987654321.Bg',
+        '_fbp=fb.1.1700000000000.987654321.Bg',
+      ]);
+    });
+  });
+
   test('writeExistingCookie success case', () => {
     Object.defineProperty(document, 'cookie', {
       value: '_fbc=fb.1.4567.testCookie;',

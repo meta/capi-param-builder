@@ -288,4 +288,42 @@ describe('Test clientParamBuilder', () => {
       'fb.1.1700000000000.a__DOT__b.Bg'
     );
   });
+  function fbpCookies() {
+    return document.cookie
+      .split('; ')
+      .filter((c) => c.startsWith('_fbp='))
+      .map((c) => c.slice('_fbp='.length));
+  }
+
+  test.each([
+    'fb.1.123.456.AQYBAQIAX',
+    '%22fb.1.123.456.AQYBAQIA%22',
+    'fb.1.123.',
+    'fb.1x.123.456',
+  ])('a malformed _fbp %s listed first does not hide the valid one', async (bad) => {
+    noInAppBrowser();
+    const valid = 'fb.1.1700000000000.987654321.Bg';
+    installCookieJar([`_fbp=${bad}`, `_fbp=${valid}`]);
+    const params = await processAndCollectAllParams('http://test.com/');
+    expect(params[DOMAIN_SCOPED_BROWSER_ID_COOKIE_NAME]).toEqual(valid);
+    expect(getFbp()).toEqual(valid);
+    // The valid cookie is refreshed in place; no new browser ID is minted.
+    expect(new Set(fbpCookies())).toEqual(new Set([bad, valid]));
+  });
+
+  test('a new _fbp is minted only when none is well-formed', async () => {
+    noInAppBrowser();
+    installCookieJar(['_fbp=fb.1.123.456.AQYBAQIAX', '_fbp=junk']);
+    const params = await processAndCollectAllParams('http://test.com/');
+    expect(params[DOMAIN_SCOPED_BROWSER_ID_COOKIE_NAME]).toMatch(
+      new RegExp(`^fb\\.0\\.[0-9]+\\.[0-9]+\\.${APPENDIX_NET_NEW_STR}$`)
+    );
+    expect(getFbp()).toEqual(params[DOMAIN_SCOPED_BROWSER_ID_COOKIE_NAME]);
+  });
+
+  test('_fbc stays first-wins, as in the Meta Pixel', async () => {
+    noInAppBrowser();
+    installCookieJar(['_fbc=junk', '_fbc=fb.1.1700000000000.AAA']);
+    expect(getFbc()).toEqual('');
+  });
 });

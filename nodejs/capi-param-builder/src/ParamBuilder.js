@@ -13,6 +13,7 @@ const RequestContextAdaptor = require('./utils/RequestContextAdaptor');
 const net = require('net');
 const { getNormalizedAndHashedPII } = require('./piiUtil/PIIUtil');
 const { getAppendixInfo } = require('./utils/AppendixProvider');
+const { isWellFormedPixelCookie } = require('./utils/PixelCookieUtil');
 
 class ParamBuilder {
   constructor(input_params) {
@@ -55,34 +56,13 @@ class ParamBuilder {
     }
 
     const cookie_value = cookies[cookie_name];
-    const segments = cookie_value.split('.');
-    if (!this._isValidSegmentCount(segments.length)) {
+    if (!isWellFormedPixelCookie(cookie_value)) {
       return null;
     }
-    if (segments.length === Constants.MAX_PAYLOAD_WITH_LANGUAGE_TOKEN_SPLIT_LENGTH) {
-      if (!this._isAcceptedCookieAppendix(segments[segments.length - 1])) {
-        return null;
-      }
-    }
-    if (!this._validateCoreStructure(segments)) {
-      return null;
-    }
-    if (segments.length === Constants.MIN_PAYLOAD_SPLIT_LENGTH) {
+    if (cookie_value.split('.').length === Constants.MIN_PAYLOAD_SPLIT_LENGTH) {
       return this._updateCookieWithLanguageToken(cookie_value, cookie_name);
     }
     return cookie_value;
-  }
-
-  _isValidSegmentCount(length) {
-    return length >= Constants.MIN_PAYLOAD_SPLIT_LENGTH &&
-      length <= Constants.MAX_PAYLOAD_WITH_LANGUAGE_TOKEN_SPLIT_LENGTH;
-  }
-
-  // Same rule as Client JS and Meta's `_fbc` parser. `_fbi` keeps the
-  // stricter _validateAppendix(), which decides what is stripped from the IP.
-  _isAcceptedCookieAppendix(appendix_value) {
-    return Constants.SUPPORTED_PARAM_BUILDER_LANGUAGES_TOKEN.includes(appendix_value) ||
-      appendix_value.length === Constants.APPENDIX_LENGTH_V2;
   }
 
   _validateAppendix(appendix_value) {
@@ -110,13 +90,6 @@ class ParamBuilder {
     return false;
   }
 
-  _validateCoreStructure(segments) {
-    return segments[0] === 'fb' &&
-      this._isDigit(segments[1]) && // sub_domain_index
-      this._isDigit(segments[2]) && // timestamp
-      segments[3] && segments[3].length > 0; // payload
-  }
-
   _updateCookieWithLanguageToken(cookie_value, cookie_name) {
     const updated_cookie_value = `${cookie_value}.${this.appendix_no_change}`;
 
@@ -128,10 +101,6 @@ class ParamBuilder {
     );
 
     return updated_cookie_value;
-  }
-
-  _isDigit(str) {
-    return /^\d+$/.test(str);
   }
 
   _buildParamConfigs(existing_payload, query, prefix, value) {

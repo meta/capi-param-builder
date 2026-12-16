@@ -6,6 +6,7 @@
 
 require 'cgi'
 require_relative '../model/plain_data_object'
+require_relative 'pixel_cookie'
 
 # Universal Request Context Adaptor for Ruby.
 #
@@ -16,6 +17,7 @@ require_relative '../model/plain_data_object'
 class RequestContextAdaptor
   HTTP_DEFAULT_PORT = 80
   HTTPS_DEFAULT_PORT = 443
+  FBP_NAME = "_fbp"
 
   def self.extract(request_obj = nil)
     host = ''
@@ -95,11 +97,17 @@ class RequestContextAdaptor
       parts = pair.split('=', 2)
       next unless parts.size == 2
       key = parts[0].strip
-      # First occurrence wins, as in Client JS and the browser's own ordering
-      # of same-name cookies (most specific Path, then oldest, first).
-      next if key.empty? || hash.key?(key)
+      next if key.empty?
       begin
-        hash[key] = percent_decode(parts[1].strip)
+        value = percent_decode(parts[1].strip)
+        # First occurrence wins, as in Client JS and the browser's own ordering
+        # of same-name cookies (most specific Path, then oldest, first). For
+        # `_fbp`, the first well-formed one wins: a malformed `_fbp` listed
+        # first would otherwise make ParamBuilder mint a new one, which then
+        # replaces the valid cookie on every request.
+        next if hash.key?(key) && !(key == FBP_NAME &&
+          !PixelCookie.well_formed?(hash[key]) && PixelCookie.well_formed?(value))
+        hash[key] = value
       rescue StandardError
         # Per-pair isolation: a single bad cookie (e.g. an encoding error)
         # must not drop the other valid cookies in the same header.

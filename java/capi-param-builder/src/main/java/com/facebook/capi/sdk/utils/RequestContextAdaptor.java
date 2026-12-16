@@ -7,6 +7,7 @@
  */
 package com.facebook.capi.sdk.utils;
 
+import com.facebook.capi.sdk.model.Constants;
 import com.facebook.capi.sdk.model.PlainDataObject;
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Array;
@@ -145,14 +146,12 @@ public final class RequestContextAdaptor {
         try {
           Object cookie = Array.get(cookies, i);
           Object name = invokeNoArg(cookie, "getName");
-          // First occurrence wins, as in Client JS and the browser's own
-          // ordering of same-name cookies (most specific Path, then oldest).
-          if (name instanceof String && !cookieMap.containsKey(name)) {
+          if (name instanceof String) {
             // Servlet `Cookie.getValue()` may return null per spec; coerce
             // to empty string so the cookie is preserved (matches PHP /
             // Python / Ruby which keep `name=` as `""`).
             Object value = invokeNoArg(cookie, "getValue");
-            cookieMap.put((String) name, value instanceof String ? (String) value : "");
+            putCookie(cookieMap, (String) name, value instanceof String ? (String) value : "");
           }
         } catch (Exception e) {
           // Per-cookie isolation: skip only the bad entry.
@@ -238,18 +237,15 @@ public final class RequestContextAdaptor {
           if (!(k instanceof String) || !(v instanceof List)) {
             continue;
           }
-          List<?> list = (List<?>) v;
-          if (list.isEmpty()) {
-            continue;
+          for (Object cookie : (List<?>) v) {
+            if (cookie == null) {
+              continue;
+            }
+            Object value = invokeNoArg(cookie, "getValue");
+            // Preserve empty string when the cookie value is null, matching
+            // the manual cookie parser and other-language behavior.
+            putCookie(result, (String) k, value instanceof String ? (String) value : "");
           }
-          Object cookie = list.get(0);
-          if (cookie == null) {
-            continue;
-          }
-          Object value = invokeNoArg(cookie, "getValue");
-          // Preserve empty string when the cookie value is null, matching
-          // the manual cookie parser and other-language behavior.
-          result.put((String) k, value instanceof String ? (String) value : "");
         } catch (Exception e) {
           // Per-cookie isolation
         }
@@ -261,6 +257,22 @@ public final class RequestContextAdaptor {
   // ---------------------------------------------------------------------------
   // Cookie / query parsing helpers
   // ---------------------------------------------------------------------------
+
+  /**
+   * Adds a cookie unless an earlier one with the same name keeps its place. The first occurrence
+   * wins, as in Client JS and the browser's own ordering of same-name cookies (most specific Path,
+   * then oldest, first). For {@code _fbp}, the first well-formed one wins: a malformed {@code _fbp}
+   * listed first would otherwise make ParamBuilder mint a new one, which then replaces the valid
+   * cookie on every request.
+   */
+  private static void putCookie(Map<String, String> cookies, String name, String value) {
+    if (!cookies.containsKey(name)
+        || (Constants.FBP_COOKIE_NAME.equals(name)
+            && !CookieUtils.isWellFormedPixelCookie(cookies.get(name))
+            && CookieUtils.isWellFormedPixelCookie(value))) {
+      cookies.put(name, value);
+    }
+  }
 
   /**
    * Manual cookie parse with per-pair isolation. Splits each pair on the first {@code =} only, so
@@ -280,14 +292,12 @@ public final class RequestContextAdaptor {
         continue;
       }
       String key = pair.substring(0, eq).trim();
-      // First occurrence wins, as in Client JS and the browser's own ordering
-      // of same-name cookies (most specific Path, then oldest, first).
-      if (key.isEmpty() || result.containsKey(key)) {
+      if (key.isEmpty()) {
         continue;
       }
       String value = pair.substring(eq + 1).trim();
       try {
-        result.put(key, percentDecode(value));
+        putCookie(result, key, percentDecode(value));
       } catch (Exception e) {
         // Per-pair isolation: skip only this malformed pair, keep the rest.
       }

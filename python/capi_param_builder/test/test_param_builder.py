@@ -618,6 +618,27 @@ class TestParamBuilder(unittest.TestCase):
         )
         self.assertEqual(existing, builder.get_fbc())
 
+    def test_malformed_first_fbp_does_not_replace_the_valid_one(self) -> None:
+        valid = f"fb.1.1700000000000.987654321.{APPENDIX_NO_CHANGE_V1_0_1}"
+        builder = ParamBuilder()
+        cookies = builder.process_request_from_context(
+            {
+                "HTTP_HOST": "walmart.com",
+                "HTTP_COOKIE": f"_fbp=fb.1.123.456.AQYBAQIAX; _fbp={valid}",
+            }
+        )
+        self.assertEqual(valid, builder.get_fbp())
+        self.assertNotIn("_fbp", [c.name for c in cookies])
+
+        # Only when no `_fbp` is well-formed is a new one minted.
+        builder.process_request_from_context(
+            {
+                "HTTP_HOST": "walmart.com",
+                "HTTP_COOKIE": "_fbp=fb.1.123.456.AQYBAQIAX; _fbp=junk",
+            }
+        )
+        self.assertTrue(builder.get_fbp().endswith(f".{APPENDIX_NET_NEW_V1_0_1}"))
+
     def test_malformed_referer_does_not_raise(self) -> None:
         for referer in ["not a url", "http://[bad", "https://walmart.com/#fbclid=REF"]:
             builder = ParamBuilder()

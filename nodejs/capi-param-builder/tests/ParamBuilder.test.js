@@ -283,6 +283,24 @@ describe('ParamBuilder base unit test', () => {
     expect(builder.getFbc()).toEqual(`fb.1.${DUMMY_TIMESTAMP}.Az09_-~.${DUMMY_APPENDIX_NET_NEW}`);
   });
 
+  test('a malformed _fbp listed first does not make processRequestFromContext replace the valid one', () => {
+    const valid = `fb.1.1700000000000.987654321.${DUMMY_APPENDIX_NO_CHANGE}`;
+    const builder = new ParamBuilder();
+    const cookies = builder.processRequestFromContext({
+      headers: { host: 'walmart.com', cookie: `_fbp=fb.1.123.456.AQYBAQIAX; _fbp=${valid}` },
+      url: '/',
+    });
+    expect(builder.getFbp()).toEqual(valid);
+    expect(cookies.map((c) => c.name)).not.toContain('_fbp');
+
+    // Only when no _fbp is well-formed is a new one minted.
+    builder.processRequestFromContext({
+      headers: { host: 'walmart.com', cookie: '_fbp=fb.1.123.456.AQYBAQIAX; _fbp=junk' },
+      url: '/',
+    });
+    expect(builder.getFbp()).toEqual(`fb.1.${DUMMY_TIMESTAMP}.${DUMMY_FBP_PAYLOAD}.${DUMMY_APPENDIX_NET_NEW}`);
+  });
+
   test('stores dots in the click ID as __DOT__, as the Meta Pixel does', () => {
     const builder = new ParamBuilder();
     const cookies = builder.processRequest('walmart.com', { fbclid: 'a.b.c' }, {});

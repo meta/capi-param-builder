@@ -11,7 +11,43 @@ from typing import Any, Dict, List, Optional
 from ..model.plain_data_object import PlainDataObject
 
 _ASGI_HTTP_TYPES = ("http", "websocket")
+_FBP_NAME = "_fbp"
 _MALFORMED_ESCAPE = re.compile(r"%(?![0-9A-Fa-f]{2})")
+
+
+_PIXEL_COOKIE_MIN_PARTS = 4
+_PIXEL_COOKIE_MAX_PARTS = 5
+_SUPPORTED_LANGUAGES_TOKENS = ("AQ", "Ag", "Aw", "BA", "BQ", "Bg")
+_APPENDIX_LENGTH_V1 = 2
+_APPENDIX_LENGTH_V2 = 8
+_DIGITS = re.compile(r"\d+", re.ASCII)
+
+
+def is_well_formed_pixel_cookie(value: object) -> bool:
+    """
+    Whether a `_fbc` / `_fbp` value has the structure ParamBuilder accepts:
+    fb.<subdomain index>.<creation time>.<payload>[.<appendix>], as in
+    Client JS, PHP, Node and Meta's cookie parser.
+    """
+    if not isinstance(value, str):
+        return False
+    parts = value.split(".")
+    if not _PIXEL_COOKIE_MIN_PARTS <= len(parts) <= _PIXEL_COOKIE_MAX_PARTS:
+        return False
+    if (
+        parts[0] != "fb"
+        or not _DIGITS.fullmatch(parts[1])
+        or not _DIGITS.fullmatch(parts[2])
+        or parts[3] == ""
+    ):
+        return False
+    if len(parts) == _PIXEL_COOKIE_MAX_PARTS:
+        appendix = parts[4]
+        # Backward compatible with the legacy 2-character language token.
+        if len(appendix) == _APPENDIX_LENGTH_V1:
+            return appendix in _SUPPORTED_LANGUAGES_TOKENS
+        return len(appendix) == _APPENDIX_LENGTH_V2
+    return True
 
 
 def _strict_unquote_plus(raw: str) -> str:
@@ -63,11 +99,21 @@ def _parse_cookie_header(raw_cookie: str) -> Dict[str, str]:
             # Skip malformed pairs (no `=`) and pairs with an empty key.
             continue
         key = pair[:eq].strip()
+        value = pair[eq + 1 :].strip()
         # First occurrence wins, as in Client JS and the browser's own ordering
-        # of same-name cookies (most specific Path, then oldest, first).
-        if not key or key in cookies:
+        # of same-name cookies (most specific Path, then oldest, first). For
+        # `_fbp`, the first well-formed one wins: a malformed `_fbp` listed
+        # first would otherwise make ParamBuilder mint a new one, which then
+        # replaces the valid cookie on every request.
+        if not key:
             continue
-        cookies[key] = pair[eq + 1 :].strip()
+        if key in cookies and not (
+            key == _FBP_NAME
+            and not is_well_formed_pixel_cookie(cookies[key])
+            and is_well_formed_pixel_cookie(value)
+        ):
+            continue
+        cookies[key] = value
     return cookies
 
 

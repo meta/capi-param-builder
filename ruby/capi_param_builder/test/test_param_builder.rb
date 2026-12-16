@@ -583,6 +583,24 @@ class TestParamBuilder < Minitest::Test
         assert_equal(existing, builder.get_fbc())
     end
 
+    def test_malformed_first_fbp_does_not_replace_the_valid_one
+        valid = "fb.1.1700000000000.987654321.#{APPENDIX_NO_CHANGE}"
+        builder = ParamBuilder.new()
+        cookies = builder.process_request_from_context({
+            "HTTP_HOST" => "walmart.com",
+            "HTTP_COOKIE" => "_fbp=fb.1.123.456.AQYBAQIAX; _fbp=#{valid}"
+        })
+        assert_equal(valid, builder.get_fbp())
+        refute_includes(cookies.map(&:name), "_fbp")
+
+        # Only when no `_fbp` is well-formed is a new one minted.
+        builder.process_request_from_context({
+            "HTTP_HOST" => "walmart.com",
+            "HTTP_COOKIE" => "_fbp=fb.1.123.456.AQYBAQIAX; _fbp=junk"
+        })
+        assert(builder.get_fbp().end_with?(".#{APPENDIX_NET_NEW}"))
+    end
+
     def test_malformed_referer_does_not_raise
         ["not a url", "http://[bad", "https://walmart.com/#fbclid=REF"].each do |referer|
             builder = ParamBuilder.new()

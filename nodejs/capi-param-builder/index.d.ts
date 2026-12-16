@@ -169,12 +169,8 @@ export declare class ParamBuilder {
   // Internal used privat methods
   private _buildParamConfigs(existing_payload: string, query: string, prefix: string, value: string): string;
   private _preprocessCookie(cookies: Cookies | null, cookie_name: string): string | null;
-  private _isValidSegmentCount(length: number): boolean;
-  private _isAcceptedCookieAppendix(appendix_value: string): boolean;
   private _validateAppendix(appendix_value: string): boolean;
-  private _validateCoreStructure(segments: string[]): boolean;
   private _updateCookieWithLanguageToken(cookie_value: string, cookie_name: string): string;
-  private _isDigit(str: string): boolean;
   private _isValidClickId(value: unknown): boolean;
   private _getRefererQuery(referer_url: string | null): Record<string, string> | null;
   private _computeETLDPlus1ForHost(host: string): void;

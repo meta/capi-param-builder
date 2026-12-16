@@ -10,7 +10,7 @@ import {
   DOMAIN_SCOPED_BROWSER_ID_COOKIE_NAME,
   IP_COOKIE_NAME,
 } from '../model/constants.js';
-import { readCookieRaw } from './cookieUtil.js';
+import { readCookieRaw, readFirstValidCookieRaw } from './cookieUtil.js';
 import { cookieUnpack } from '../model/cookies.js';
 
 function getFbc() {
@@ -43,9 +43,10 @@ function getCollectedFbc(url) {
     : null;
 }
 
+// The first `_fbp` cookie that parses, or '' when none does, as the server
+// SDKs return null for a malformed one.
 function getFbp() {
-  const fbp = readCookieRaw(DOMAIN_SCOPED_BROWSER_ID_COOKIE_NAME);
-  return fbp;
+  return readFirstValidCookieRaw(DOMAIN_SCOPED_BROWSER_ID_COOKIE_NAME);
 }
 
 function getClientIpAddress() {

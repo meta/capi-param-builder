@@ -91,7 +91,7 @@ const fbc = clientParamBuilder.getFbc();
 
 ### getFbp()
 
-Returns the `fbp` value from cookie.
+Returns the first well-formed `fbp` value from cookie, or an empty string if there is none.
 
 ```javascript
 const fbp = clientParamBuilder.getFbp();

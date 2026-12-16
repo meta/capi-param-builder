@@ -15,6 +15,7 @@ require_once 'model/PlainDataObject.php';
 require_once 'piiUtil/PIIUtils.php';
 require_once 'util/AppendixProvider.php';
 require_once 'util/RequestContextAdaptor.php';
+require_once 'util/PixelCookieUtil.php';
 
 final class ParamBuilder
 {
@@ -110,14 +111,6 @@ final class ParamBuilder
         return false;
     }
 
-    // Same rule as Client JS and Meta's `_fbc` parser. `_fbi` keeps the
-    // stricter validateAppendix(), which decides what is stripped from the IP.
-    private static function isAcceptedCookieAppendix($appendix_value)
-    {
-        return in_array($appendix_value, SUPPORTED_LANGUAGES_TOKEN, true)
-            || strlen($appendix_value) == APPENDIX_LENGTH_V2;
-    }
-
     // pre-process cookie if it exists
     private function preProcess($cookie, $cookie_name, $host)
     {
@@ -125,50 +118,12 @@ final class ParamBuilder
             return null;
         }
         $cookie_value = $cookie[$cookie_name];
-        // `$_COOKIE` can hold arrays (`_fbc[0]=…`) and, being urldecoded by
-        // PHP, invalid UTF-8 that json_encode() rejects.
-        if (!is_string($cookie_value) || preg_match('//u', $cookie_value) !== 1) {
+        if (!PixelCookieUtil::isWellFormed($cookie_value)) {
             return null;
         }
-        $slices = explode(".", $cookie_value);
-        $slice_length = count($slices);
-        $updated_cookie = null;
-
-        // Invalid length
-        if (
-            $slice_length > PAYLOAD_SPLIT_LENGTH_WITH_LANGUAGE_TOKEN
-            || $slice_length < MIN_PAYLOAD_SPLIT_LENGTH
-        ) {
-            return null;
-        }
-
-        // Invalid core structure, as in Client JS and Node:
-        // fb.<subdomain index>.<creation time>.<payload>
-        if (
-            $slices[0] !== FB_PREFIX
-            || !ctype_digit($slices[1])
-            || !ctype_digit($slices[2])
-            || $slices[MIN_PAYLOAD_SPLIT_LENGTH - 1] === ''
-        ) {
-            return null;
-        }
-
-        // Cookie exist, but not contains language token
-        if ($slice_length == MIN_PAYLOAD_SPLIT_LENGTH) {
+        // Cookie exists without a language token: add one.
+        if (count(explode('.', $cookie_value)) == MIN_PAYLOAD_SPLIT_LENGTH) {
             $updated_cookie = $cookie_value . '.' . $this->appendix_no_change;
-        }
-
-        // Cookie exist, contains language token. Validate it
-        if (
-            $slice_length == PAYLOAD_SPLIT_LENGTH_WITH_LANGUAGE_TOKEN &&
-            !self::isAcceptedCookieAppendix(
-                $slices[PAYLOAD_SPLIT_LENGTH_WITH_LANGUAGE_TOKEN - 1]
-            )
-        ) {
-            return null;
-        }
-        // Update cookie
-        if (!empty($updated_cookie)) {
             $this->computeETLDPlus1ForHost($host);
             $this->cookies_to_set[$cookie_name] = new CookieSettings(
                 $cookie_name,
@@ -178,7 +133,6 @@ final class ParamBuilder
             );
             return $updated_cookie;
         }
-
         return $cookie_value;
     }
 

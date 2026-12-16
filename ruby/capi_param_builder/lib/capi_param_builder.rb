@@ -9,6 +9,7 @@ require_relative 'model/cookie_settings'
 require_relative 'model/etld_plus_one_resolver'
 require_relative 'model/plain_data_object'
 require_relative 'util/request_context_adaptor'
+require_relative 'util/pixel_cookie'
 require_relative 'release_config'
 require 'set'
 require 'cgi'
@@ -23,8 +24,6 @@ class ParamBuilder
   MIN_PAYLOAD_SPLIT_LENGTH = 4
   MAX_PAYLOAD_WITH_LANGUAGE_TOKEN_LENGTH = 5
   MAX_CLICK_ID_LENGTH = 500
-  FB_PREFIX = "fb"
-  DIGITS_REGEX = /\A[0-9]+\z/
   # The Meta Pixel and Client JS take a click ID only if it matches this pattern.
   CLICK_ID_REGEX = /\A[A-Za-z0-9_.~-]+\z/
   DOT_ESCAPE = "__DOT__"
@@ -109,29 +108,8 @@ class ParamBuilder
       return nil
     end
     cookie_value = cookies[cookie_name]
-    return nil unless cookie_value.is_a?(String)
-    # -1 keeps trailing empty parts, so `fb.1.123.abc.` has an empty appendix.
+    return nil unless PixelCookie.well_formed?(cookie_value)
     parts = cookie_value.split(".", -1)
-    if parts.size < MIN_PAYLOAD_SPLIT_LENGTH || \
-      parts.size > MAX_PAYLOAD_WITH_LANGUAGE_TOKEN_LENGTH
-      return nil
-    end
-    # Invalid core structure, as in Client JS, PHP and Node:
-    # fb.<subdomain index>.<creation time>.<payload>
-    if parts[0] != FB_PREFIX || !DIGITS_REGEX.match?(parts[1]) || \
-      !DIGITS_REGEX.match?(parts[2]) || parts[3].empty?
-      return nil
-    end
-    if parts.size == MAX_PAYLOAD_WITH_LANGUAGE_TOKEN_LENGTH
-      appendix = parts[MAX_PAYLOAD_WITH_LANGUAGE_TOKEN_LENGTH - 1]
-      if appendix.size == APPENDIX_LENGTH_V1
-        if !SUPPORTED_LANGUAGE_TOKENS.include?(appendix)
-          return nil
-        end
-      elsif appendix.size != APPENDIX_LENGTH_V2
-        return nil
-      end
-    end
     # Append language token if not present
     if parts.size == MIN_PAYLOAD_SPLIT_LENGTH
       updated_cookie_value = cookie_value + "." + @appendix_no_change

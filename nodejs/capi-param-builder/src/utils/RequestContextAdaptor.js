@@ -8,6 +8,7 @@
 'use strict';
 
 const PlainDataObject = require('../model/PlainDataObject');
+const { isWellFormedPixelCookie } = require('./PixelCookieUtil');
 
 /**
  * Helper: Safe Splitter for parsing cookie strings.
@@ -29,6 +30,8 @@ function decodeOrRaw(value) {
   }
 }
 
+const FBP_NAME = '_fbp';
+
 function strToMap(str, delimiter) {
   const acc = {};
   for (const pair of str.split(delimiter)) {
@@ -38,10 +41,15 @@ function strToMap(str, delimiter) {
       continue;
     }
     const key = decodeOrRaw(pair.substring(0, eq).trim());
+    const value = decodeOrRaw(pair.substring(eq + 1).trim());
     // First occurrence wins, as in Client JS and browsers' own ordering of
-    // same-name cookies (most specific Path, then oldest, first).
-    if (!Object.prototype.hasOwnProperty.call(acc, key)) {
-      acc[key] = decodeOrRaw(pair.substring(eq + 1).trim());
+    // same-name cookies (most specific Path, then oldest, first). For `_fbp`,
+    // the first well-formed one wins: a malformed `_fbp` listed first would
+    // otherwise make ParamBuilder mint a new one, which then replaces the
+    // valid cookie on every request.
+    if (!Object.prototype.hasOwnProperty.call(acc, key) ||
+      (key === FBP_NAME && !isWellFormedPixelCookie(acc[key]) && isWellFormedPixelCookie(value))) {
+      acc[key] = value;
     }
   }
   return acc;
@@ -162,6 +170,14 @@ class RequestContextAdaptor {
       // array-rejection rationale as above.
       if (req.cookies && typeof req.cookies === 'object' && !Array.isArray(req.cookies)) {
         cookies = req.cookies;
+        // `req.cookies` keeps one value per name. If its `_fbp` is malformed,
+        // a well-formed one may follow it in the raw header.
+        if (headers['cookie'] && !isWellFormedPixelCookie(cookies[FBP_NAME])) {
+          const fbp = strToMap(headers['cookie'], ';')[FBP_NAME];
+          if (isWellFormedPixelCookie(fbp)) {
+            cookies = { ...cookies, [FBP_NAME]: fbp };
+          }
+        }
       } else if (headers['cookie']) {
         cookies = strToMap(headers['cookie'], ';');
       }

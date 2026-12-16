@@ -171,6 +171,26 @@ class TestRequestContextAdaptorRackEnv < Minitest::Test
     assert_equal('fb.1.1700000000000.AAA', result.cookies['_fbc'])
   end
 
+  def test_extract_cookies_first_well_formed_fbp_wins
+    # A malformed `_fbp` listed first (wrong appendix length, quoted, empty
+    # payload) does not hide a valid one.
+    env = {
+      'HTTP_COOKIE' => '_fbp=fb.1.123.456.AQYBAQIAX; _fbp="fb.1.123.456.AQYBAQIA"; ' \
+        '_fbp=fb.1.123.; _fbp=fb.1.1700000000000.987654321.AQYBAQIA; ' \
+        '_fbp=fb.1.1700000000001.111'
+    }
+    result = RequestContextAdaptor.extract(env)
+    assert_equal('fb.1.1700000000000.987654321.AQYBAQIA', result.cookies['_fbp'])
+
+    # With no well-formed `_fbp`, the first one is kept.
+    result = RequestContextAdaptor.extract({ 'HTTP_COOKIE' => '_fbp=junk; _fbp=fb.x.1.2' })
+    assert_equal('junk', result.cookies['_fbp'])
+
+    # `_fbc` stays first-wins, as in Client JS and the Meta Pixel.
+    result = RequestContextAdaptor.extract({ 'HTTP_COOKIE' => '_fbc=junk; _fbc=fb.1.123.A' })
+    assert_equal('junk', result.cookies['_fbc'])
+  end
+
   def test_extract_cookies_undecodable_first_value_is_kept_raw
     env = {
       'HTTP_HOST' => 'example.com',

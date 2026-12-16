@@ -13,6 +13,7 @@ from typing import Final, List, Optional, Union
 
 from .model import CookieSettings, FbcParamConfigs, PlainDataObject
 from .util import EtldPlusOneResolver, RequestContextAdaptor
+from .util.request_context_adaptor import is_well_formed_pixel_cookie
 
 DEFAULT_1PC_AGE: Final[int] = 90 * 24 * 3600  # 90 days
 LANGUAGE_TOKEN: Final[str] = "Ag"  # Python
@@ -25,8 +26,6 @@ FBC_COOKIE_NAME: Final[str] = "_fbc"
 FBP_COOKIE_NAME: Final[str] = "_fbp"
 FBCLID_QUERY_PARAMS: Final[str] = "fbclid"
 MAX_CLICK_ID_LENGTH: Final[int] = 500
-FB_PREFIX: Final[str] = "fb"
-DIGITS_REGEX: Final[re.Pattern[str]] = re.compile(r"\d+", re.ASCII)
 # The Meta Pixel and Client JS take a click ID only if it matches this pattern.
 CLICK_ID_REGEX: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9_.~-]+")
 DOT_ESCAPE: Final[str] = "__DOT__"
@@ -139,34 +138,11 @@ class ParamBuilder:
         if not cookies or cookie_name not in cookies:
             return None
         cookie_value = cookies.get(cookie_name)
-        if not isinstance(cookie_value, str):
+        if not isinstance(cookie_value, str) or not is_well_formed_pixel_cookie(
+            cookie_value
+        ):
             return None
         cookie_split = cookie_value.split(".")
-        # Invalid cookie
-        if (
-            len(cookie_split) < MIN_PAYLOAD_SPLIT_LENGTH
-            or len(cookie_split) > MAX_PAYLOAD_LENGTH_WITH_LANGUAGE_TOKEN
-        ):
-            return None
-        # Invalid core structure, as in Client JS, PHP and Node:
-        # fb.<subdomain index>.<creation time>.<payload>
-        if (
-            cookie_split[0] != FB_PREFIX
-            or not DIGITS_REGEX.fullmatch(cookie_split[1])
-            or not DIGITS_REGEX.fullmatch(cookie_split[2])
-            or cookie_split[3] == ""
-        ):
-            return None
-
-        # Validation for appendix
-        if len(cookie_split) == MAX_PAYLOAD_LENGTH_WITH_LANGUAGE_TOKEN:
-            appendix_value = cookie_split[MAX_PAYLOAD_LENGTH_WITH_LANGUAGE_TOKEN - 1]
-            # Backward compatible with legacy appendix
-            if len(appendix_value) == APPENDIX_LENGTH_V1:
-                if appendix_value not in SUPPORTED_LANGUAGES_TOKENS:
-                    return None
-            elif len(appendix_value) != APPENDIX_LENGTH_V2:
-                return None
 
         if len(cookie_split) == MIN_PAYLOAD_SPLIT_LENGTH:
             updated_cookie = cookie_value + "." + self.appendix_no_change

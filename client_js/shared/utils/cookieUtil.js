@@ -24,7 +24,7 @@ import {
 import { getURLParametersFromUrlList } from '../utils/urlUtil.js';
 import { getAppendix } from '../utils/appendixUtil.js';
 
-function readCookieRaw(name) {
+function readAllCookiesRaw(name) {
   const result = [];
   try {
     const cookie = document.cookie.split(';');
@@ -34,12 +34,28 @@ function readCookieRaw(name) {
       const match = cookie[ii].match(regexName);
       match && result.push(match[1]);
     }
-    return result && result.hasOwnProperty(0) && typeof result[0] === 'string'
-      ? result[0]
-      : '';
+    return result;
   } catch (e) {
     throw new Error('Fail to read from cookie: ' + e.message);
   }
+}
+
+function readCookieRaw(name) {
+  const result = readAllCookiesRaw(name);
+  return typeof result[0] === 'string' ? result[0] : '';
+}
+
+// The first cookie with that name that parses, or '' when none does. Used for
+// `_fbp`: a malformed one listed first (for example a host-only cookie another
+// tool wrote) must not hide a valid one, or every page load would mint a new
+// browser ID and overwrite the valid cookie.
+function readFirstValidCookieRaw(name) {
+  for (const value of readAllCookiesRaw(name)) {
+    if (value !== '' && cookieUnpack(value) != null) {
+      return value;
+    }
+  }
+  return '';
 }
 
 function getSubdomainAtIndex(domain, subdomainIndex) {
@@ -120,7 +136,9 @@ function writeNewCookie(name, payload) {
       getAppendix(APPENDIX_NET_NEW)
     );
     writeCookieRaw(name, newCookie, domain, NINETY_DAYS_IN_MS);
-    if (readCookieRaw(name) !== '') {
+    // Only the value just written counts: an older cookie with the same name
+    // (one readPackedCookie could not parse) must not pass for this write.
+    if (readAllCookiesRaw(name).indexOf(encodeURIComponent(newCookie)) !== -1) {
       return newCookie;
     }
   }
@@ -229,7 +247,10 @@ function buildParamConfigs(existingParamValue, newValue, paramConfig) {
 }
 
 function updateDomainScopedBrowserIdCookieIfNecessary() {
-  const existingCookie = readPackedCookie(DOMAIN_SCOPED_BROWSER_ID_COOKIE_NAME);
+  const existingRaw = readFirstValidCookieRaw(
+    DOMAIN_SCOPED_BROWSER_ID_COOKIE_NAME
+  );
+  const existingCookie = existingRaw !== '' ? cookieUnpack(existingRaw) : null;
 
   if (existingCookie != null) {
     const updatedExistingCookie = writeExistingCookie(
@@ -303,6 +324,7 @@ export {
   writeNewCookie,
   writeExistingCookie,
   readCookieRaw,
+  readFirstValidCookieRaw,
   mintDomainScopedBrowserIDCookieValue,
   updateClickIdCookieIfNecessary,
   getFbcFromQuery,

@@ -1042,6 +1042,30 @@ final class ParamBuilderTest extends TestCase
         $this->assertNull($builder->getFbc());
     }
 
+    public function testMalformedFirstFbpDoesNotReplaceTheValidOne()
+    {
+        $valid = 'fb.1.1700000000000.987654321.'.$this->appendix_no_change;
+        $builder = new ParamBuilder();
+        $cookies = $builder->processRequestFromContext(array(
+            'HTTP_HOST' => 'walmart.com',
+            'HTTP_COOKIE' => '_fbp=fb.1.123.456.AQYBAQIAX; _fbp='.$valid,
+        ));
+        $this->assertSame($valid, $builder->getFbp());
+        foreach ($cookies as $cookie) {
+            $this->assertNotSame('_fbp', $cookie->name);
+        }
+
+        // Only when no `_fbp` is well-formed is a new one minted.
+        $builder->processRequestFromContext(array(
+            'HTTP_HOST' => 'walmart.com',
+            'HTTP_COOKIE' => '_fbp=fb.1.123.456.AQYBAQIAX; _fbp=junk',
+        ));
+        $this->assertStringEndsWith(
+            '.'.$this->appendix_net_new,
+            $builder->getFbp()
+        );
+    }
+
     public function testFbclidZeroIsAccepted()
     {
         $builder = new ParamBuilder();

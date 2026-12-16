@@ -9,6 +9,7 @@
 namespace FacebookAds;
 
 require_once __DIR__ . '/../model/PlainDataObject.php';
+require_once __DIR__ . '/PixelCookieUtil.php';
 
 use Throwable;
 use FacebookAds\PlainDataObject;
@@ -49,6 +50,13 @@ class RequestContextAdaptor
             $params[$key] = $value;
         }
         return $params;
+    }
+
+    private static function isBetterFbp($key, $existing, $value)
+    {
+        return $key === FBP_NAME
+            && !PixelCookieUtil::isWellFormed($existing)
+            && PixelCookieUtil::isWellFormed($value);
     }
 
     public static function extract($server_overrides = null): PlainDataObject
@@ -125,8 +133,7 @@ class RequestContextAdaptor
                             continue;
                         }
                         $key = trim($parts[0]);
-                        // First occurrence wins, as in Client JS / $_COOKIE.
-                        if ($key === '' || array_key_exists($key, $cookies)) {
+                        if ($key === '') {
                             continue;
                         }
                         // rawurldecode preserves literal `+`; urldecode does not.
@@ -134,9 +141,20 @@ class RequestContextAdaptor
                         // raw, as Client JS reads it.
                         $raw_value = trim($parts[1]);
                         $value = rawurldecode($raw_value);
-                        $cookies[$key] = preg_match('//u', $value) === 1
-                            ? $value
-                            : $raw_value;
+                        if (preg_match('//u', $value) !== 1) {
+                            $value = $raw_value;
+                        }
+                        // First occurrence wins, as in Client JS / $_COOKIE.
+                        // For `_fbp`, the first well-formed one wins: a
+                        // malformed `_fbp` listed first would otherwise make
+                        // ParamBuilder mint a new one, which then replaces
+                        // the valid cookie on every request.
+                        if (
+                            !array_key_exists($key, $cookies)
+                            || self::isBetterFbp($key, $cookies[$key], $value)
+                        ) {
+                            $cookies[$key] = $value;
+                        }
                     }
                 } elseif (!empty($_COOKIE)) {
                     // NOTE: PHP has already urldecoded $_COOKIE at request

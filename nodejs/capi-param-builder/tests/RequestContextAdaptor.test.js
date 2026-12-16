@@ -995,6 +995,44 @@ describe('RequestContextAdaptor', () => {
             expect(result.cookies._fbc).toBe('fb.1.1700000000000.AAA');
         });
 
+        test('the first well-formed _fbp wins over a malformed one listed first', () => {
+            // Wrong appendix length, quoted, empty payload: none hides the valid one.
+            const req = {
+                headers: {
+                    cookie: '_fbp=fb.1.123.456.AQYBAQIAX; _fbp=%22fb.1.123.456.AQYBAQIA%22; ' +
+                        '_fbp=fb.1.123.; _fbp=fb.1.1700000000000.987654321.AQYBAQIA; ' +
+                        '_fbp=fb.1.1700000000001.111',
+                },
+            };
+            const result = RequestContextAdaptor.extract(req);
+            expect(result.cookies._fbp).toBe('fb.1.1700000000000.987654321.AQYBAQIA');
+
+            // With no well-formed _fbp, the first one is kept.
+            req.headers.cookie = '_fbp=junk; _fbp=fb.x.1.2';
+            expect(RequestContextAdaptor.extract(req).cookies._fbp).toBe('junk');
+
+            // _fbc stays first-wins, as in Client JS and the Meta Pixel.
+            req.headers.cookie = '_fbc=junk; _fbc=fb.1.123.A';
+            expect(RequestContextAdaptor.extract(req).cookies._fbc).toBe('junk');
+        });
+
+        test('a malformed _fbp in req.cookies gives way to a well-formed one in the header', () => {
+            const req = {
+                cookies: { _fbp: 'fb.1.123.456.AQYBAQIAX', other: 'x' },
+                headers: {
+                    cookie: '_fbp=fb.1.123.456.AQYBAQIAX; _fbp=fb.1.1700000000000.987654321; other=x',
+                },
+            };
+            const result = RequestContextAdaptor.extract(req);
+            expect(result.cookies).toEqual({ _fbp: 'fb.1.1700000000000.987654321', other: 'x' });
+            // The framework's own object is not modified.
+            expect(req.cookies._fbp).toBe('fb.1.123.456.AQYBAQIAX');
+
+            // A well-formed _fbp in req.cookies is kept.
+            req.cookies._fbp = 'fb.1.1.2';
+            expect(RequestContextAdaptor.extract(req).cookies._fbp).toBe('fb.1.1.2');
+        });
+
         test('one malformed cookie does not drop other valid cookies', () => {
             // %E0 by itself is an incomplete UTF-8 escape and throws URIError
             // from decodeURIComponent. The malformed value is kept raw, as

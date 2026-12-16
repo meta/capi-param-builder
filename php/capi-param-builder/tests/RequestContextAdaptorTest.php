@@ -1831,4 +1831,33 @@ final class RequestContextAdaptorTest extends TestCase
         ]);
         $this->assertSame('fb.1.123.A', $result->cookies['_fbc']);
     }
+
+    public function testFirstWellFormedFbpCookieWins(): void
+    {
+        $this->resetGlobals();
+        // A malformed `_fbp` listed first (wrong appendix length, quoted,
+        // empty payload) does not hide a valid one.
+        $result = RequestContextAdaptor::extract([
+            'HTTP_COOKIE' => '_fbp=fb.1.123.456.AQYBAQIAX; '
+                . '_fbp=%22fb.1.123.456.AQYBAQIA%22; _fbp=fb.1.123.; '
+                . '_fbp=fb.1.1700000000000.987654321.AQYBAQIA; '
+                . '_fbp=fb.1.1700000000001.111',
+        ]);
+        $this->assertSame(
+            'fb.1.1700000000000.987654321.AQYBAQIA',
+            $result->cookies['_fbp']
+        );
+
+        // With no well-formed `_fbp`, the first one is kept.
+        $result = RequestContextAdaptor::extract([
+            'HTTP_COOKIE' => '_fbp=junk; _fbp=fb.x.1.2',
+        ]);
+        $this->assertSame('junk', $result->cookies['_fbp']);
+
+        // `_fbc` stays first-wins, as in Client JS and the Meta Pixel.
+        $result = RequestContextAdaptor::extract([
+            'HTTP_COOKIE' => '_fbc=junk; _fbc=fb.1.123.A',
+        ]);
+        $this->assertSame('junk', $result->cookies['_fbc']);
+    }
 }

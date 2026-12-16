@@ -172,6 +172,32 @@ class TestRequestContextAdaptorWSGI(unittest.TestCase):
         result = RequestContextAdaptor.extract(environ)
         self.assertEqual(result.cookies["_fbc"], "fb.1.1700000000000.AAA")
 
+    def test_extract_cookies_first_well_formed_fbp_wins(self):
+        # A malformed `_fbp` listed first (wrong appendix length, quoted, empty
+        # payload) does not hide a valid one.
+        environ = {
+            "HTTP_COOKIE": "_fbp=fb.1.123.456.AQYBAQIAX; "
+            '_fbp="fb.1.123.456.AQYBAQIA"; _fbp=fb.1.123.; '
+            "_fbp=fb.1.1700000000000.987654321.AQYBAQIA; "
+            "_fbp=fb.1.1700000000001.111"
+        }
+        result = RequestContextAdaptor.extract(environ)
+        self.assertEqual(
+            result.cookies["_fbp"], "fb.1.1700000000000.987654321.AQYBAQIA"
+        )
+
+        # With no well-formed `_fbp`, the first one is kept.
+        result = RequestContextAdaptor.extract(
+            {"HTTP_COOKIE": "_fbp=junk; _fbp=fb.x.1.2"}
+        )
+        self.assertEqual(result.cookies["_fbp"], "junk")
+
+        # `_fbc` stays first-wins, as in Client JS and the Meta Pixel.
+        result = RequestContextAdaptor.extract(
+            {"HTTP_COOKIE": "_fbc=junk; _fbc=fb.1.123.A"}
+        )
+        self.assertEqual(result.cookies["_fbc"], "junk")
+
     def test_extract_cookies_with_empty_value(self):
         environ = {"HTTP_COOKIE": "empty=; normal=value"}
         result = RequestContextAdaptor.extract(environ)
