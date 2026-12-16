@@ -4,8 +4,11 @@
 # This source code is licensed under the license found in the
 # LICENSE file in the root directory of this source tree.
 
+import re
+import time
 import unittest
 from collections.abc import Mapping
+from pathlib import Path
 from types import MappingProxyType
 from typing import List
 from unittest.mock import patch
@@ -16,6 +19,7 @@ from capi_param_builder.param_builder import (
     APPENDIX_MODIFIED_NEW,
     APPENDIX_NET_NEW,
     APPENDIX_NO_CHANGE,
+    CCTLD_SECOND_LEVEL_PUBLIC_SUFFIXES,
     ParamBuilder,
 )
 
@@ -640,7 +644,7 @@ class TestParamBuilder(unittest.TestCase):
         self.assertTrue(builder.get_fbp().endswith(f".{APPENDIX_NET_NEW_V1_0_1}"))
 
     def test_malformed_referer_does_not_raise(self) -> None:
-        for referer in ["not a url", "http://[bad", "https://walmart.com/#fbclid=REF"]:
+        for referer in ["not a url", "http://[bad"]:
             builder = ParamBuilder()
             builder.process_request("walmart.com", {}, {}, referer)
             self.assertIsNone(builder.get_fbc(), referer)
@@ -648,6 +652,7 @@ class TestParamBuilder(unittest.TestCase):
         for referer in [
             "http://[bad?fbclid=REF",
             "https://walmart.com/p?x=a|b{c}^d`e&fbclid=REF#frag",
+            "https://walmart.com/#fbclid=REF",
         ]:
             builder = ParamBuilder()
             builder.process_request("walmart.com", {}, {}, referer)
@@ -667,3 +672,81 @@ class TestParamBuilder(unittest.TestCase):
             "walmart.com", {}, {}, "https://walmart.com/?fbclid=%E0%A4&fbclid=B"
         )
         self.assertIsNone(builder.get_fbc())
+
+    def test_referer_click_id_is_read_as_client_js_reads_it(self) -> None:
+        # Client JS takes the first `fbclid` after any `?`, `#` or `&`.
+        for referer, click_id in [
+            ("https://x.com/#/p?fbclid=HASH", "HASH"),
+            ("https://x.com/?a=1#/p?fbclid=HASH", "HASH"),
+            ("https://x.com/?a=1#fbclid=HASH", "HASH"),
+            ("https://x.com/?fbclid=Q#/p?fbclid=HASH", "Q"),
+            ("https://x.com/?a=1?fbclid=Q", "Q"),
+            ("https://x.com/#/p?fbclid=", None),
+            ("https://x.com/?fbclid=#/p?fbclid=HASH", None),
+            ("https://x.com/?fbclidx=1#fbclid=HASH", "HASH"),
+            ("https://x.com/#/p?xfbclid=HASH", None),
+        ]:
+            builder = ParamBuilder()
+            builder.process_request("x.com", {}, {}, referer)
+            fbc = builder.get_fbc()
+            if click_id is None:
+                self.assertIsNone(fbc, referer)
+            else:
+                self.assertTrue(
+                    fbc.endswith(f".{click_id}.{APPENDIX_NET_NEW_V1_0_1}"), referer
+                )
+
+    def test_long_referer_is_read_in_linear_time(self) -> None:
+        for referer in [
+            "https://x.com/" + "?" * 65536 + "fbclid=Q",
+            "https://x.com/" + "?=" * 32768 + "&fbclid=Q",
+        ]:
+            builder = ParamBuilder()
+            start = time.monotonic()
+            builder.process_request("x.com", {}, {}, referer)
+            self.assertLess(time.monotonic() - start, 1.0)
+            self.assertTrue(builder.get_fbc().endswith(f".Q.{APPENDIX_NET_NEW_V1_0_1}"))
+
+    def test_fallback_cookie_domain_skips_cctld_second_level_suffixes(self) -> None:
+        for host, domain in [
+            ("example.co.uk", "example.co.uk"),
+            ("www.example.co.uk", "example.co.uk"),
+            ("shop.example.com.au", "example.com.au"),
+            ("EXAMPLE.CO.UK", "EXAMPLE.CO.UK"),
+            ("www.example.com", "example.com"),
+            ("myblog.github.io", "github.io"),
+        ]:
+            builder = ParamBuilder()
+            cookies = builder.process_request(host, {}, {})
+            self.assertEqual([c.domain for c in cookies], [domain], host)
+
+    def test_trailing_dot_host_gets_php_cookie_domain_and_index(self) -> None:
+        # The PHP SDK strips a fully qualified host's trailing dot first.
+        for host, domain, index in [
+            ("example.co.uk.", "example.co.uk", "2"),
+            ("www.example.com.", "example.com", "1"),
+            ("example.com.", "example.com", "1"),
+            (".", "", "0"),
+        ]:
+            builder = ParamBuilder()
+            cookies = builder.process_request(host, {}, {})
+            self.assertEqual([c.domain for c in cookies], [domain], host)
+            self.assertEqual(builder.get_fbp().split(".")[1], index, host)
+
+    def test_trailing_dot_domain_list_entry_matches(self) -> None:
+        builder = ParamBuilder(["example.co.uk."])
+        cookies = builder.process_request("x.y.example.co.uk.", {}, {})
+        self.assertEqual([c.domain for c in cookies], ["example.co.uk"])
+
+    def test_cctld_suffix_table_matches_php_sdk(self) -> None:
+        php = (
+            Path(__file__).resolve().parents[3]
+            / "php/capi-param-builder/src/model/Constants.php"
+        ).read_text()
+        block = php.split("define('CCTLD_SECOND_LEVEL_PUBLIC_SUFFIXES'")[1]
+        expected = {
+            tld: tuple(re.findall(r"'([^']*)'", labels))
+            for tld, labels in re.findall(r"'([^']+)' => array\(([^)]*)\)", block)
+        }
+        self.assertGreater(len(expected), 30)
+        self.assertEqual(CCTLD_SECOND_LEVEL_PUBLIC_SUFFIXES, expected)

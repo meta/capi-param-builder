@@ -9,7 +9,7 @@ import random
 import re
 import time
 from collections.abc import Mapping
-from typing import Final, List, Optional, Union
+from typing import Dict, Final, List, Optional, Tuple, Union
 
 from .model import CookieSettings, FbcParamConfigs, PlainDataObject
 from .util import EtldPlusOneResolver, RequestContextAdaptor
@@ -41,6 +41,113 @@ APPENDIX_NO_CHANGE: Final[int] = 0x00
 APPENDIX_GENERAL_NEW: Final[int] = 0x01
 APPENDIX_NET_NEW: Final[int] = 0x02
 APPENDIX_MODIFIED_NEW: Final[int] = 0x03
+
+# Second-level public suffixes under country-code TLDs, the same table as the
+# PHP SDK's CCTLD_SECOND_LEVEL_PUBLIC_SUFFIXES (every two-label entry of these
+# ccTLDs in the ICANN section of the Public Suffix List). Used only when no
+# domain list or resolver is configured.
+# fmt: off
+CCTLD_SECOND_LEVEL_PUBLIC_SUFFIXES: Final[Dict[str, Tuple[str, ...]]] = {
+    "ae": ("ac", "co", "gov", "mil", "net", "org", "sch"),
+    "ar": ("bet", "com", "coop", "edu", "gob", "gov", "int", "mil", "musica",
+        "mutual", "net", "org", "senasa", "tur"),
+    "au": ("act", "asn", "com", "conf", "edu", "gov", "id", "info", "net",
+        "nsw", "nt", "org", "oz", "qld", "sa", "tas", "vic", "wa"),
+    "br": ("9guacu", "abc", "adm", "adv", "agr", "aju", "am", "anani",
+        "aparecida", "app", "arq", "art", "ato", "b", "barueri", "belem", "bhz",
+        "bib", "bio", "blog", "bmd", "boavista", "bsb", "campinagrande",
+        "campinas", "caxias", "cim", "cng", "cnt", "com", "contagem", "coop",
+        "coz", "cri", "cuiaba", "curitiba", "def", "des", "det", "dev", "ecn",
+        "eco", "edu", "emp", "enf", "eng", "esp", "etc", "eti", "far", "feira",
+        "flog", "floripa", "fm", "fnd", "fortal", "fot", "foz", "fst", "g12",
+        "geo", "ggf", "goiania", "gov", "gru", "imb", "ind", "inf", "jab",
+        "jampa", "jdf", "joinville", "jor", "jus", "leg", "lel", "log",
+        "londrina", "macapa", "maceio", "manaus", "maringa", "mat", "med",
+        "mil", "morena", "mp", "mus", "natal", "net", "niteroi", "not", "ntr",
+        "odo", "ong", "org", "osasco", "palmas", "poa", "ppg", "pro", "psc",
+        "psi", "pvh", "qsl", "radio", "rec", "recife", "rep", "ribeirao", "rio",
+        "riobranco", "riopreto", "salvador", "sampa", "santamaria",
+        "santoandre", "saobernardo", "saogonca", "seg", "sjc", "slg", "slz",
+        "sorocaba", "srv", "taxi", "tc", "tec", "teo", "the", "tmp", "trd",
+        "tur", "tv", "udi", "vet", "vix", "vlog", "wiki", "zlg"),
+    "cn": ("ac", "ah", "bj", "com", "cq", "edu", "fj", "gd", "gov", "gs", "gx",
+        "gz", "ha", "hb", "he", "hi", "hk", "hl", "hn", "jl", "js", "jx", "ln",
+        "mil", "mo", "net", "nm", "nx", "org", "qh", "sc", "sd", "sh", "sn",
+        "sx", "tj", "tw", "xj", "xz", "yn", "zj"),
+    "co": ("arts", "com", "edu", "firm", "gov", "info", "int", "mil", "net",
+        "nom", "org", "rec", "web"),
+    "cy": ("ac", "biz", "com", "ekloges", "gov", "ltd", "mil", "net", "org",
+        "press", "pro", "tm"),
+    "ec": ("com", "edu", "fin", "gob", "gov", "info", "k12", "med", "mil",
+        "net", "org", "pro"),
+    "eg": ("com", "edu", "eun", "gov", "mil", "name", "net", "org", "sci"),
+    "gh": ("com", "edu", "gov", "mil", "org"),
+    "hk": ("com", "edu", "gov", "idv", "net", "org"),
+    "id": ("ac", "biz", "co", "desa", "go", "mil", "my", "net", "or", "ponpes",
+        "sch", "web"),
+    "il": ("ac", "co", "gov", "idf", "k12", "muni", "net", "org"),
+    "in": ("5g", "6g", "ac", "ai", "am", "bihar", "biz", "business", "ca", "cn",
+        "co", "com", "coop", "cs", "delhi", "dr", "edu", "er", "firm", "gen",
+        "gov", "gujarat", "ind", "info", "int", "internet", "io", "me", "mil",
+        "net", "nic", "org", "pg", "post", "pro", "res", "travel", "tv", "uk",
+        "up", "us"),
+    "jp": ("ac", "ad", "aichi", "akita", "aomori", "chiba", "co", "ed", "ehime",
+        "fukui", "fukuoka", "fukushima", "gifu", "go", "gr", "gunma",
+        "hiroshima", "hokkaido", "hyogo", "ibaraki", "ishikawa", "iwate",
+        "kagawa", "kagoshima", "kanagawa", "kochi", "kumamoto", "kyoto", "lg",
+        "mie", "miyagi", "miyazaki", "nagano", "nagasaki", "nara", "ne",
+        "niigata", "oita", "okayama", "okinawa", "or", "osaka", "saga",
+        "saitama", "shiga", "shimane", "shizuoka", "tochigi", "tokushima",
+        "tokyo", "tottori", "toyama", "wakayama", "yamagata", "yamaguchi",
+        "yamanashi"),
+    "ke": ("ac", "co", "go", "info", "me", "mobi", "ne", "or", "sc"),
+    "kr": ("ac", "busan", "chungbuk", "chungnam", "co", "daegu", "daejeon",
+        "es", "gangwon", "go", "gwangju", "gyeongbuk", "gyeonggi", "gyeongnam",
+        "hs", "incheon", "jeju", "jeonbuk", "jeonnam", "kg", "mil", "ms", "ne",
+        "or", "pe", "re", "sc", "seoul", "ulsan"),
+    "lk": ("ac", "assn", "com", "edu", "gov", "grp", "hotel", "int", "ltd",
+        "net", "ngo", "org", "sch", "soc", "web"),
+    "mx": ("com", "edu", "gob", "net", "org"),
+    "my": ("biz", "com", "edu", "gov", "mil", "name", "net", "org"),
+    "ng": ("com", "edu", "gov", "i", "mil", "mobi", "name", "net", "org",
+        "sch"),
+    "nz": ("ac", "co", "cri", "geek", "gen", "govt", "health", "iwi", "kiwi",
+        "maori", "mil", "net", "org", "parliament", "school"),
+    "pe": ("com", "edu", "gob", "mil", "net", "nom", "org"),
+    "ph": ("com", "edu", "gov", "i", "mil", "net", "ngo", "org"),
+    "pk": ("biz", "com", "edu", "fam", "gob", "gok", "gon", "gop", "gos", "gov",
+        "info", "net", "org", "web"),
+    "qa": ("com", "edu", "gov", "mil", "name", "net", "org", "sch"),
+    "sa": ("com", "edu", "gov", "med", "net", "org", "pub", "sch"),
+    "sg": ("com", "edu", "gov", "net", "org", "per"),
+    "th": ("ac", "co", "go", "in", "mi", "net", "or"),
+    "tr": ("av", "bbs", "bel", "biz", "com", "dr", "edu", "gen", "gov", "info",
+        "k12", "kep", "mil", "name", "nc", "net", "org", "pol", "tel", "tsk",
+        "tv", "web"),
+    "tw": ("club", "com", "ebiz", "edu", "game", "gov", "idv", "mil", "net",
+        "org"),
+    "ua": ("cherkassy", "cherkasy", "chernigov", "chernihiv", "chernivtsi",
+        "chernovtsy", "ck", "cn", "com", "cr", "crimea", "cv", "dn",
+        "dnepropetrovsk", "dnipropetrovsk", "donetsk", "dp", "edu", "gov", "if",
+        "in", "ivano-frankivsk", "kh", "kharkiv", "kharkov", "kherson",
+        "khmelnitskiy", "khmelnytskyi", "kiev", "kirovograd", "km", "kr",
+        "kropyvnytskyi", "krym", "ks", "kv", "kyiv", "lg", "lt", "lugansk",
+        "luhansk", "lutsk", "lv", "lviv", "mk", "mykolaiv", "net", "nikolaev",
+        "od", "odesa", "odessa", "org", "pl", "poltava", "rivne", "rovno", "rv",
+        "sb", "sebastopol", "sevastopol", "sm", "sumy", "te", "ternopil", "uz",
+        "uzhgorod", "uzhhorod", "vinnica", "vinnytsia", "vn", "volyn", "yalta",
+        "zakarpattia", "zaporizhzhe", "zaporizhzhia", "zhitomir", "zhytomyr",
+        "zp", "zt"),
+    "uk": ("ac", "co", "gov", "ltd", "me", "net", "nhs", "org", "plc",
+        "police"),
+    "uy": ("com", "edu", "gub", "mil", "net", "org"),
+    "ve": ("arts", "bib", "co", "com", "e12", "edu", "firm", "gob", "gov",
+        "info", "int", "mil", "net", "nom", "org", "rar", "rec", "store", "tec",
+        "web"),
+    "za": ("ac", "agric", "alt", "co", "edu", "gov", "grondar", "law", "mil",
+        "net", "ngo", "nic", "nis", "nom", "org", "school", "tm", "web"),
+}
+# fmt: on
 
 
 class ParamBuilder:
@@ -75,7 +182,9 @@ class ParamBuilder:
             self.domain_list = []
             for domain in input:
                 if domain is not None:
-                    self.domain_list.append(self._extract_host_from_http_host(domain))
+                    self.domain_list.append(
+                        self._extract_host_from_http_host(domain).rstrip(".")
+                    )
         elif isinstance(input, EtldPlusOneResolver):
             self.etld_plus_one_resolver = input
 
@@ -184,22 +293,22 @@ class ParamBuilder:
         return None
 
     @staticmethod
-    def _parse_referer_query(referer: Optional[str]) -> dict[str, List[str]]:
-        # Same parsing as the request's own query string; no URL parser that
-        # can raise on a malformed Referer header.
-        if not isinstance(referer, str) or "?" not in referer:
+    def _parse_referer_query(referer: Optional[str], name: str) -> dict[str, List[str]]:
+        # Read the way Client JS reads it, so a hash route
+        # (`https://x.com/#/p?fbclid=X`) counts too; no URL parser that can
+        # raise on a malformed Referer header.
+        if not isinstance(referer, str):
             return {}
-        query = referer.split("#", 1)[0].partition("?")[2]
-        return RequestContextAdaptor.parse_query_string(query)
+        return RequestContextAdaptor.first_url_param(referer, name)
 
     def _get_new_fbc_payload_from_url(
         self,
         queries: dict[str, List[str]],
         referer: Optional[str] = None,
     ) -> Optional[str]:
-        referrer_query_params = self._parse_referer_query(referer)
         new_fbc_payload = None
         for config in self.fbc_param_configs:
+            referrer_query_params = self._parse_referer_query(referer, config.query)
             # Page URL first, then the referer. A value outside the Meta
             # Pixel's character set counts as absent, as an empty one does.
             query_value = self._valid_click_id(
@@ -422,7 +531,8 @@ class ParamBuilder:
         """
         if self.etld_plus_one is None or self.host is None:
             self.host = host
-            host_name = self._extract_host_from_http_host(host)
+            # `example.co.uk.` is the same site as `example.co.uk`.
+            host_name = self._extract_host_from_http_host(host).rstrip(".")
 
             if self._is_ip_address(host_name):
                 self.etld_plus_one = self._maybe_bracket_ipv6(host_name)
@@ -438,9 +548,20 @@ class ParamBuilder:
             for domain in self.domain_list:
                 if domain == host_name or host_name.endswith("." + domain):
                     return domain
+        # Backup plan: one level down, unless that is a listed public suffix
+        # such as co.uk, which browsers refuse as a cookie domain.
         if len(host_name.split(".")) > 2:
-            return host_name.split(".", 1)[1]
+            parent = host_name.split(".", 1)[1]
+            if not self._is_listed_public_suffix(parent):
+                return parent
         return host_name
+
+    @staticmethod
+    def _is_listed_public_suffix(domain: str) -> bool:
+        labels = domain.lower().split(".")
+        return len(labels) == 2 and labels[0] in CCTLD_SECOND_LEVEL_PUBLIC_SUFFIXES.get(
+            labels[1], ()
+        )
 
     def _extract_host_from_http_host(self, host: str) -> str:
         if host.rfind("://") != -1:

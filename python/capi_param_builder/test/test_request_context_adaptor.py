@@ -7,6 +7,7 @@
 import unittest
 
 from capi_param_builder.model import PlainDataObject
+from capi_param_builder.param_builder import ParamBuilder
 from capi_param_builder.util import RequestContextAdaptor
 
 
@@ -509,6 +510,40 @@ class TestRequestContextAdaptorASGI(unittest.TestCase):
 
         result = RequestContextAdaptor.extract(Hybrid())
         self.assertEqual(result.host, "asgi.com")
+
+
+class TestAsgiInvalidQueryBytes(unittest.TestCase):
+    # WSGI gives QUERY_STRING as latin-1, so `a\xffb` fails the click-ID
+    # check there; ASGI used to drop the byte and accept `ab`.
+    def test_invalid_utf8_byte_in_fbclid_is_rejected(self):
+        for qs in (b"fbclid=a\xffb", b"fb\xffclid=ab"):
+            builder = ParamBuilder()
+            builder.process_request_from_context(
+                {"type": "http", "headers": [_h("host", "x.com")], "query_string": qs}
+            )
+            self.assertIsNone(builder.get_fbc(), qs)
+
+    def test_valid_utf8_in_other_parameters_is_kept(self):
+        result = RequestContextAdaptor.extract(
+            {"type": "http", "headers": [], "query_string": b"q=caf\xc3\xa9&r=\xff"}
+        )
+        self.assertEqual(result.query_params, {"q": ["caf\u00e9"], "r": ["\ufffd"]})
+
+    def test_event_source_url_is_unchanged(self):
+        builder = ParamBuilder()
+        builder.process_request_from_context(
+            {
+                "type": "http",
+                "scheme": "https",
+                "path": "/p",
+                "headers": [_h("host", "x.com")],
+                "query_string": b"fbclid=ok&q=a\xffb",
+            }
+        )
+        self.assertEqual(builder.get_fbc().split(".")[3], "ok")
+        self.assertTrue(
+            builder.get_event_source_url().startswith("https://x.com/p?fbclid=ok&q=ab.")
+        )
 
 
 class TestRequestContextAdaptorEdgeCases(unittest.TestCase):

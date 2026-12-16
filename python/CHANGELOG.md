@@ -19,6 +19,10 @@ All notable changes to this project will be documented in this file.
   - For a click ID longer than 500 characters, there is no FBC at all: `get_fbc()` returns `None`, even when an `_fbc` cookie exists, and no `_fbc` cookie is set.
 - When the request carries several `_fbp` cookies, the first well-formed one is used ([#45](https://github.com/facebook/capi-param-builder/issues/45)). A malformed `_fbp` listed first (for example one with a 9-character appendix or an empty payload, written by another tool) made the SDK mint a new `_fbp` and set it on the site's domain, which replaced the valid browser ID; the malformed cookie stayed first, so this repeated on every request. A new `_fbp` is now minted only when none is well-formed. `_fbc` still uses the first cookie, as Client JS and the Meta Pixel do.
 - Without `REQUEST_URI`, the event source URL percent-encodes `SCRIPT_NAME` + `PATH_INFO` again (PEP 3333 latin-1 bytes), so non-ASCII paths are no longer garbled and an encoded `?` stays in the path.
+- The referer's `fbclid` is read the way Client JS reads it: the first `fbclid` after any `?`, `#` or `&`. A hash-route Referer (`https://x.com/#/p?fbclid=X`) now gives the click ID.
+- An `fbclid` holding a raw invalid UTF-8 byte in an ASGI `query_string` (`b"fbclid=a\xffb"`) is ignored, as in WSGI. Before, the byte was dropped and the click ID `ab` was used.
+- Without a domain list or resolver, a host directly under a listed country-code second-level suffix now resolves to the host itself: `example.co.uk` and `example.com.au` get the cookie domain `example.co.uk` / `example.com.au` instead of `co.uk` / `com.au`, which browsers reject. The suffix table is the PHP SDK's.
+- A Host with a trailing dot (`example.co.uk.`) is read without it, as the PHP SDK reads it, and so is a domain list entry. Before, `example.co.uk.` got the cookie domain `co.uk.`, which browsers reject, so a new `_fbp` was minted on every request.
 
 ## v1.3.2
 

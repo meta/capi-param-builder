@@ -78,6 +78,33 @@ def _parse_query_string(query_string: str) -> Dict[str, List[str]]:
     return params
 
 
+# Client JS's getURLParameter: a parameter starts after any `?`, `#` or `&` in
+# the URL, so `?a=1?fbclid=X` and `#/p?fbclid=X` both give `fbclid`. A key
+# runs to `=`, `&`, `#` or the end; one that runs into a `?` holds that `?`.
+_URL_KEY = re.compile(r"[?#&]([^?#&=]*)(=?)")
+_URL_VALUE_END = re.compile(r"[&#]")
+
+
+def _first_url_param(url: str, name: str) -> Dict[str, List[str]]:
+    """
+    The first `name` parameter Client JS would read from a full URL, as
+    `{name: [value]}`, or `{}`. Keys and values decode as in
+    `_parse_query_string`. Linear in the URL length.
+    """
+    for match in _URL_KEY.finditer(url):
+        if match.group(2):
+            if urllib.parse.unquote_plus(match.group(1)) != name:
+                continue
+            end = _URL_VALUE_END.search(url, match.end())
+            raw = url[match.end() : end.start() if end else len(url)]
+            return {name: [_strict_unquote_plus(raw)]}
+        if url[match.end() : match.end() + 1] != "?" and (
+            urllib.parse.unquote_plus(match.group(1)) == name
+        ):
+            return {name: [""]}
+    return {}
+
+
 # Characters a browser leaves unencoded in a URL path (the WHATWG path
 # percent-encode set's complement in printable ASCII), besides quote()'s
 # always-safe letters, digits and "_.-~".
@@ -204,6 +231,10 @@ class RequestContextAdaptor:
         return _parse_query_string(query_string)
 
     @staticmethod
+    def first_url_param(url: str, name: str) -> Dict[str, List[str]]:
+        return _first_url_param(url, name)
+
+    @staticmethod
     def extract(request_obj: Any = None) -> PlainDataObject:
         # 1. Initialize Defaults (matching PlainDataObject types)
         host: str = ""
@@ -260,8 +291,14 @@ class RequestContextAdaptor:
 
                 qs = scope.get("query_string", b"") or b""
                 if isinstance(qs, (bytes, bytearray)):
+                    # An invalid UTF-8 byte becomes U+FFFD, so it fails the
+                    # click-ID check instead of being dropped from the value.
+                    query_params = _parse_query_string(
+                        qs.decode("utf-8", errors="replace")
+                    )
                     qs = qs.decode("utf-8", errors="ignore")
-                query_params = _parse_query_string(qs)
+                else:
+                    query_params = _parse_query_string(qs)
 
                 # Per RFC 7540, HTTP/2 may split Cookie into multiple headers.
                 cookies = _parse_cookie_header(
