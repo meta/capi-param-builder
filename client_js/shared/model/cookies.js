@@ -45,7 +45,7 @@ function cookieUnpack(cookieString) {
   if (appendix != null) {
     if (
       !(
-        VALID_PARAM_BUILDER_TOKENS.includes(appendix) ||
+        VALID_PARAM_BUILDER_TOKENS.indexOf(appendix) !== -1 ||
         appendix.length === APPENDIX_LENGTH_V2
       )
     ) {
@@ -57,15 +57,11 @@ function cookieUnpack(cookieString) {
     return null;
   }
 
+  if (!/^\d+$/.test(subdomainIndexStr) || !/^\d+$/.test(creationTimeStr)) {
+    return null;
+  }
   const subdomainIndex = parseInt(subdomainIndexStr, 10);
-  if (isNaN(subdomainIndex)) {
-    return null;
-  }
-
   const creationTime = parseInt(creationTimeStr, 10);
-  if (isNaN(creationTime)) {
-    return null;
-  }
 
   if (payload == null || payload === '') {
     return null;

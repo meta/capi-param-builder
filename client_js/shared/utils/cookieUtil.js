@@ -301,6 +301,7 @@ export {
   readCookieRaw,
   mintDomainScopedBrowserIDCookieValue,
   updateClickIdCookieIfNecessary,
+  getFbcFromQuery,
   updateDomainScopedBrowserIdCookieIfNecessary,
   writeCookieWithToken,
 };

@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 - DOB normalization drops impossible calendar dates (for example `02-31-1999` or `02-29-2023`) instead of normalizing them; the day must exist in the given month and year.
+- `processAndCollectAllParams` now returns the `_fbc` value built from the current request, as the server SDKs do. It used to read the cookie back, which returned the previous click ID when an older host-only `_fbc` cookie shadowed the one just written ([#45](https://github.com/facebook/capi-param-builder/issues/45)).
+- `processAndCollectAllParams` and `getFbc` return an empty string for a malformed `_fbc` cookie instead of the raw value, matching the server SDKs, which return `null`.
+- `_fbc` / `_fbp` cookies whose subdomain index or creation time is not all digits (for example `fb.1x.<time>.<click id>`) are now rejected, as the server SDKs and Meta's cookie parser do, instead of being rewritten as valid cookies.
 
 ## Version v1.3.3
 

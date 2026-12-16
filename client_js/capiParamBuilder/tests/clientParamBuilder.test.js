@@ -33,6 +33,7 @@ describe('Test clientParamBuilder', () => {
   let originalCookie;
   // Expected appendix value for version 1.0.0
   const APPENDIX_NET_NEW_STR = 'AQYCAQAA';
+  const APPENDIX_MODIFIED_NEW_STR = 'AQYDAQAA';
 
   beforeAll(() => {
     originalCookie = document.cookie;
@@ -167,5 +168,38 @@ describe('Test clientParamBuilder', () => {
     expect(params[CLICKTHROUGH_COOKIE_NAME]).toMatch(
       new RegExp(`^fb.0.[0-9]+.iosClickID.${APPENDIX_NET_NEW_STR}$`)
     );
+  });
+
+  // Issue #45: the server SDKs return the FBC built from this request, so the
+  // client must too, even when an older host-only `_fbc` is listed first.
+  // Cookies the page already had are listed before the ones written here.
+  function installCookieJar(existing) {
+    const written = [];
+    Object.defineProperty(document, 'cookie', {
+      get: () => [...existing, ...written].join('; '),
+      set: (value) => written.push(value.split(';')[0]),
+      configurable: true,
+    });
+  }
+
+  test('processAndCollectAllParams returns the new click ID when an older cookie shadows it', async () => {
+    installCookieJar(['_fbc=fb.1.1700000000000.OLD']);
+    const params = await processAndCollectAllParams(
+      'http://test.com/?fbclid=NEW'
+    );
+    expect(params[CLICKTHROUGH_COOKIE_NAME]).toMatch(
+      new RegExp(`^fb\\.1\\.[0-9]+\\.NEW\\.${APPENDIX_MODIFIED_NEW_STR}$`)
+    );
+  });
+
+  test.each([
+    'xx.1.1700000000000.AAA',
+    'fb.a.b.AAA',
+    'fb.1x.1700000000000.AAA',
+  ])('malformed _fbc %s is not returned', async (fbc) => {
+    installCookieJar([`_fbc=${fbc}`]);
+    const params = await processAndCollectAllParams('http://test.com');
+    expect(params[CLICKTHROUGH_COOKIE_NAME]).toEqual('');
+    expect(getFbc()).toEqual('');
   });
 });

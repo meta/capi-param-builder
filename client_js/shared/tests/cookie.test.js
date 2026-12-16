@@ -70,6 +70,11 @@ describe('Cookies.js test', () => {
     expect(cookieUnpack('fb.1.1533706565')).toBeNull();
     expect(cookieUnpack('fb.1.1533706565.beep.blorp')).toBeNull();
     expect(cookieUnpack('fb.1.1533706565.someCl1ckID.AB')).toBeNull();
+    // Non-digit index or time: rejected by the server SDKs and Meta's parser.
+    expect(cookieUnpack('fb.1x.1533706565.someCl1ckID')).toBeNull();
+    expect(cookieUnpack('fb.-1.1533706565.someCl1ckID')).toBeNull();
+    expect(cookieUnpack('fb.1.1533706565abc.someCl1ckID')).toBeNull();
+    expect(cookieUnpack('fb. 1.1533706565.someCl1ckID')).toBeNull();
   });
 
   test('maybeUpdatePayload has existing cookie, no update', () => {

@@ -16,7 +16,8 @@ import {
 } from '@shared/model/constants.js';
 import { collectAndSetParams } from '@shared/ext/ebpExtension.js';
 import {
-  getFbc as readFbc,
+  getValidFbc as readFbc,
+  setCollectedFbc,
   getFbp as readFbp,
   getClientIpAddress as readClientIpAddress,
 } from '@shared/utils/commonUtil.js';
@@ -57,7 +58,8 @@ async function processAndCollectAllParams(url, getIpFn) {
   const params = {};
   pendingCollections++;
   try {
-    updateClickIdCookieIfNecessary(url);
+    const fbc = updateClickIdCookieIfNecessary(url);
+    setCollectedFbc(url, fbc);
     updateDomainScopedBrowserIdCookieIfNecessary();
     // Collect backup click ID from in-app browsers (Extended Browser Properties)
     await collectAndSetParams(true);
@@ -66,7 +68,9 @@ async function processAndCollectAllParams(url, getIpFn) {
     await updateClientIpAddress(getIpFn);
 
     params[IP_COOKIE_NAME] = readClientIpAddress();
-    params[CLICKTHROUGH_COOKIE_NAME] = readFbc();
+    // An older host-only `_fbc` is listed first and shadows the cookie just
+    // written, so reading it back can return the previous click ID.
+    params[CLICKTHROUGH_COOKIE_NAME] = fbc != null ? fbc : readFbc();
     params[DOMAIN_SCOPED_BROWSER_ID_COOKIE_NAME] = readFbp();
   } finally {
     pendingCollections--;

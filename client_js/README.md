@@ -83,7 +83,7 @@ The getters below synchronously read the current cookie values. Use them for lat
 
 ### getFbc()
 
-Returns the `fbc` value from cookie.
+Returns the `fbc` value from cookie, or an empty string if the cookie is missing or malformed.
 
 ```javascript
 const fbc = clientParamBuilder.getFbc();
