@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Fixed pages that load MooTools 1.2 (or the 1.2 compatibility layer of later builds) freezing at the first `processAndCollectAllParams` call. Async functions now compile to native generators instead of Babel's regenerator runtime, which resumed `finally` blocks through `Function.prototype.bind`.
 - DOB normalization drops impossible calendar dates (for example `02-31-1999` or `02-29-2023`) instead of normalizing them; the day must exist in the given month and year.
 - Apply the Meta Pixel's click-ID rules ([#45](https://github.com/facebook/capi-param-builder/issues/45)):
   - A click ID outside the Pixel's character set (letters, digits, `_`, `.`, `~`, `-`) counts as absent, so the next URL (the referrer) is tried.

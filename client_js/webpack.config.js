@@ -89,7 +89,13 @@ module.exports = {
         use: {
           loader: `babel-loader`,
           options: {
-            presets: [`@babel/preset-env`],
+            // Keep async functions on native generators. Babel's regenerator
+            // helper resumes a `finally` through Function.prototype.bind,
+            // which libraries such as MooTools replace with a version that
+            // drops call-time arguments, freezing the page in an endless loop.
+            presets: [
+              [`@babel/preset-env`, { exclude: [`transform-regenerator`] }],
+            ],
           },
         },
       },
