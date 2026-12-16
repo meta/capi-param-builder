@@ -198,6 +198,27 @@ final class ParamBuilder
         return $param_value === '' ? null : $param_value;
     }
 
+    // Visitor input can hold bytes that are not UTF-8 (a raw byte in Host or
+    // Referer), which json_encode() rejects. Replace each such byte with
+    // U+FFFD, as the Node and Python SDKs decode them. PCRE is always built in,
+    // unlike mbstring.
+    private static function toValidUtf8($value)
+    {
+        if (!is_string($value) || preg_match('//u', $value) === 1) {
+            return $value;
+        }
+        return preg_replace_callback(
+            '/[\x00-\x7F]+|[\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]'
+            . '|[\xE1-\xEC\xEE\xEF][\x80-\xBF]{2}|\xED[\x80-\x9F][\x80-\xBF]'
+            . '|\xF0[\x90-\xBF][\x80-\xBF]{2}|[\xF1-\xF3][\x80-\xBF]{3}'
+            . '|\xF4[\x80-\x8F][\x80-\xBF]{2}|(.)/s',
+            function ($m) {
+                return isset($m[1]) ? "\u{FFFD}" : $m[0];
+            },
+            $value
+        );
+    }
+
     // The Meta Pixel and Client JS take a click ID only if it matches this
     // pattern; anything else counts as absent, so the referrer is tried next.
     // Array-style params (fbclid[0]=...) are rejected too.
@@ -245,6 +266,8 @@ final class ParamBuilder
         $this->etld_plus_1 = null;
         $this->sub_domain_index = 0;
 
+        $host = self::toValidUtf8($host);
+        $referer = self::toValidUtf8($referer);
         $this->referrer_url = $referer;
         if (is_string($this->referrer_url) && $this->referrer_url !== '') {
             $this->referrer_url .= '.' . $this->appendix_no_change;
@@ -389,7 +412,7 @@ final class ParamBuilder
             $url .= $data->request_uri;
         }
 
-        $this->event_source_url = $url;
+        $this->event_source_url = self::toValidUtf8($url);
         if (is_string($this->event_source_url) && $this->event_source_url !== '') {
             $this->event_source_url .= '.' . $this->appendix_net_new;
         }

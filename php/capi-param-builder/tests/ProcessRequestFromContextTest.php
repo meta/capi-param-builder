@@ -960,6 +960,54 @@ final class ProcessRequestFromContextTest extends TestCase
         $this->assertStringEndsWith('.unicodeHost.' . $this->appendix_net_new, $builder->getFbc());
     }
 
+    // An fbclid or cookie with invalid UTF-8 is already ignored or kept raw.
+    public function testProcessRequestFromContextReplacesInvalidUtf8(): void
+    {
+        $builder = new ParamBuilder(['example.com']);
+        $builder->processRequestFromContext([
+            'HTTP_HOST' => "sh\xFFp.example.com",
+            'HTTP_REFERER' => "https://shop.example.com/\xFF",
+            'REQUEST_URI' => "/p\xFF",
+        ]);
+
+        $this->assertSame(
+            "https://shop.example.com/\u{FFFD}." . $this->appendix_no_change,
+            $builder->getReferrerUrl()
+        );
+        $this->assertSame(
+            "http://sh\u{FFFD}p.example.com/p\u{FFFD}." . $this->appendix_net_new,
+            $builder->getEventSourceUrl()
+        );
+        foreach ($builder->getCookiesToSet() as $cookie) {
+            $this->assertSame('example.com', $cookie->domain);
+        }
+        $this->assertNotFalse(json_encode([
+            $builder->getFbc(),
+            $builder->getFbp(),
+            $builder->getReferrerUrl(),
+            $builder->getEventSourceUrl(),
+        ]));
+    }
+
+    public function testProcessRequestFromContextKeepsValidUtf8(): void
+    {
+        $builder = new ParamBuilder(['example.com']);
+        $builder->processRequestFromContext([
+            'HTTP_HOST' => 'shop.example.com',
+            'HTTP_REFERER' => "https://shop.example.com/caf\xC3\xA9",
+            'REQUEST_URI' => "/caf\xC3\xA9",
+        ]);
+
+        $this->assertSame(
+            "https://shop.example.com/caf\xC3\xA9." . $this->appendix_no_change,
+            $builder->getReferrerUrl()
+        );
+        $this->assertSame(
+            "http://shop.example.com/caf\xC3\xA9." . $this->appendix_net_new,
+            $builder->getEventSourceUrl()
+        );
+    }
+
     public function testProcessRequestFromContextReturnsCorrectCookieSettings(): void
     {
         $builder = new ParamBuilder();
