@@ -9,7 +9,9 @@
 use PHPUnit\Framework\TestCase;
 use FacebookAds\RequestContextAdaptor;
 use FacebookAds\PlainDataObject;
+use FacebookAds\ParamBuilder;
 
+require_once __DIR__ . '/../src/ParamBuilder.php';
 require_once __DIR__ . '/../src/util/RequestContextAdaptor.php';
 require_once __DIR__ . '/../src/model/PlainDataObject.php';
 
@@ -1859,5 +1861,41 @@ final class RequestContextAdaptorTest extends TestCase
             'HTTP_COOKIE' => '_fbc=junk; _fbc=fb.1.123.A',
         ]);
         $this->assertSame('junk', $result->cookies['_fbc']);
+    }
+
+    // Swoole (Laravel Octane) gives a header the visitor repeats as an array.
+    public function testRepeatedHeadersGivenAsArraysUseTheFirstValue(): void
+    {
+        $result = RequestContextAdaptor::extract([
+            'HTTP_HOST' => ['shop.example.com', 'other.example.com'],
+            'HTTP_REFERER' => ['https://a.example/', 'https://b.example/'],
+            'HTTP_X_FORWARDED_FOR' => ['203.0.113.9', '10.0.0.1'],
+            'REMOTE_ADDR' => [['198.51.100.1']],
+            'REQUEST_URI' => [],
+        ]);
+        $this->assertSame('shop.example.com', $result->host);
+        $this->assertSame('https://a.example/', $result->referer);
+        $this->assertSame('203.0.113.9', $result->x_forwarded_for);
+        $this->assertNull($result->remote_address);
+        $this->assertNull($result->request_uri);
+    }
+
+    public function testProcessRequestFromContextWithRepeatedHeaders(): void
+    {
+        $builder = new ParamBuilder(['example.com']);
+        $builder->processRequestFromContext([
+            'HTTP_HOST' => 'shop.example.com',
+            'HTTP_REFERER' => [
+                'https://shop.example.com/?fbclid=IwARa',
+                'https://b.example/',
+            ],
+            'HTTP_X_FORWARDED_FOR' => ['203.0.113.9', '10.0.0.1'],
+        ]);
+        $fbc = $builder->getFbc();
+        $this->assertSame(1, preg_match('/^fb\.1\.\d+\.IwARa\./', $fbc), $fbc);
+        $this->assertStringStartsWith(
+            '203.0.113.9.',
+            $builder->getClientIpAddress()
+        );
     }
 }

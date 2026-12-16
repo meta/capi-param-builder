@@ -84,6 +84,22 @@ class RequestContextAdaptor
 
             $server = array_merge($global_server, $overrides);
 
+            // Swoole (Laravel Octane) gives a header the visitor repeats as
+            // an array of its values: use the first.
+            $names = [
+                'HTTP_HOST',
+                'HTTP_REFERER',
+                'HTTP_X_FORWARDED_FOR',
+                'REMOTE_ADDR',
+                'REQUEST_URI',
+            ];
+            foreach ($names as $name) {
+                if (isset($server[$name]) && is_array($server[$name])) {
+                    $first = reset($server[$name]);
+                    $server[$name] = is_string($first) ? $first : null;
+                }
+            }
+
             if ($server) {
                 // Extract Headers. Coalesce empty strings to null for the
                 // optional fields so behavior matches JS / Python / Ruby.
