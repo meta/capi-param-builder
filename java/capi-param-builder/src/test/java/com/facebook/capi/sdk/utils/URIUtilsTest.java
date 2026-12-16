@@ -10,12 +10,32 @@ package com.facebook.capi.sdk.utils;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.facebook.capi.sdk.TestETLDPlusOneResolver;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.util.Arrays;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 public class URIUtilsTest {
   URIUtils defaultUriUtils = new URIUtils();
+
+  @Test
+  @DisplayName("Testing computeETLDPlusOneForHost with no host name")
+  void testComputeETLDPlusOneForHostWithoutHostName() {
+    PrintStream originalErr = System.err;
+    ByteArrayOutputStream err = new ByteArrayOutputStream();
+    System.setErr(new PrintStream(err));
+    try {
+      for (String host : new String[] {"", ":80", null}) {
+        URIUtils uriUtils = new URIUtils(Arrays.asList("example.com"));
+        assertThat(uriUtils.computeETLDPlusOneForHost(host)).isNull();
+        assertThat(uriUtils.getSubDomainIndex()).isEqualTo(0);
+      }
+    } finally {
+      System.setErr(originalErr);
+    }
+    assertThat(err.toString()).isEmpty();
+  }
 
   @Test
   @DisplayName("Testing computeETLDPlusOneForHost with valid resolver")

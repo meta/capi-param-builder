@@ -110,13 +110,19 @@ public class URIUtils {
    * @return normalized URL
    */
   protected String extractHostFromHttpHost(String host) {
-    if (host != null && host.indexOf("://") == -1) {
+    // No Host header (HTTP/1.0) is not an error worth a stderr line per request.
+    if (host == null || host.isEmpty()) {
+      return null;
+    }
+    if (host.indexOf("://") == -1) {
       // add schema if not present
       host = "http://" + host;
     }
     try {
       URI uri = new URI(host);
-      return uri.toURL().getHost();
+      String hostName = uri.toURL().getHost();
+      // A Host of only a port (":80") has an empty host name.
+      return hostName == null || hostName.isEmpty() ? null : hostName;
     } catch (MalformedURLException | URISyntaxException e) {
       System.err.println("Exception when extract host from input:" + e.getMessage());
       return null;
