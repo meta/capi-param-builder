@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.apache.commons.lang3.reflect.MethodUtils;
 
 /**
  * Universal Request Context Adaptor for Java.
@@ -436,12 +437,25 @@ public final class RequestContextAdaptor {
     }
   }
 
+  /**
+   * Finds a public method that can be invoked from here. Request wrappers such as Spring Security's
+   * {@code StrictHttpFirewall$StrictFirewalledRequest} are non-public classes overriding public
+   * methods, and invoking the override found by {@code getClass().getMethod} throws {@link
+   * IllegalAccessException}; the same method declared by a public superclass or interface invokes
+   * the override. Falls back to {@code getMethod} when there is no such declaration.
+   */
+  private static Method findMethod(Class<?> clazz, String name, Class<?>... params)
+      throws NoSuchMethodException {
+    Method m = MethodUtils.getAccessibleMethod(clazz, name, params);
+    return m != null ? m : clazz.getMethod(name, params);
+  }
+
   private static Object invokeNoArg(Object obj, String name) {
     if (obj == null) {
       return null;
     }
     try {
-      Method m = obj.getClass().getMethod(name);
+      Method m = findMethod(obj.getClass(), name);
       return m.invoke(obj);
     } catch (Exception e) {
       return null;
@@ -453,7 +467,7 @@ public final class RequestContextAdaptor {
       return null;
     }
     try {
-      Method m = req.getClass().getMethod("getHeader", String.class);
+      Method m = findMethod(req.getClass(), "getHeader", String.class);
       Object v = m.invoke(req, headerName);
       return v instanceof String ? (String) v : null;
     } catch (Exception e) {
@@ -466,7 +480,7 @@ public final class RequestContextAdaptor {
       return null;
     }
     try {
-      Method m = headers.getClass().getMethod("getFirst", String.class);
+      Method m = findMethod(headers.getClass(), "getFirst", String.class);
       Object v = m.invoke(headers, headerName);
       return v instanceof String ? (String) v : null;
     } catch (Exception e) {

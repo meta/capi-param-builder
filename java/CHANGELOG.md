@@ -17,6 +17,7 @@ All notable changes to this project will be documented in this file.
   - Dots in a click ID are stored as `__DOT__`, as the Pixel stores them, so the Pixel and the SDK no longer see different click IDs in the same `_fbc`.
   - For a click ID longer than 500 characters, there is no FBC at all: `getFbc()` returns `null`, even when an `_fbc` cookie exists, and no `_fbc` cookie is set.
 - When the request carries several `_fbp` cookies, the first well-formed one is used ([#45](https://github.com/facebook/capi-param-builder/issues/45)). A malformed `_fbp` listed first (for example one with a 9-character appendix or an empty payload, written by another tool) made the SDK mint a new `_fbp` and set it on the site's domain, which replaced the valid browser ID; the malformed cookie stayed first, so this repeated on every request. A new `_fbp` is now minted only when none is well-formed. `_fbc` still uses the first cookie, as Client JS and the Meta Pixel do. This applies to the Cookie header, Servlet `getCookies()` and WebFlux `getCookies()`.
+- `processRequestFromContext` now reads Host, Referer and other request values from non-public request wrappers that override public methods, such as Spring Security's firewalled requests (`StrictHttpFirewall` in Servlet apps, `StrictServerWebExchangeFirewall` in WebFlux). Before, those values were silently dropped, so `getEventSourceUrl()` and `getReferrerUrl()` returned `null` and cookies were set without a domain.
 
 ## v1.3.0
 - Adding support for taking request context as input to the SDK.

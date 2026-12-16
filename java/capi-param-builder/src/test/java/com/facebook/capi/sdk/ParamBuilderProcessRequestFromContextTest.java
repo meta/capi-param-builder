@@ -13,6 +13,7 @@ import com.facebook.capi.sdk.model.Constants;
 import com.facebook.capi.sdk.model.CookieSetting;
 import com.facebook.capi.sdk.model.FbcParamConfig;
 import com.facebook.capi.sdk.model.PlainDataObject;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -198,6 +199,141 @@ public class ParamBuilderProcessRequestFromContextTest {
     env.put("HTTP_REFERER", "https://facebook.com/ad?fbclid=IwAR_referer");
     builder.processRequestFromContext(env);
     assertThat(builder.getFbc()).endsWith(".IwAR_referer." + APPENDIX_NET_NEW);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Non-public request wrappers (Spring Security's firewall). Like Spring's,
+  // these live outside the adaptor's package, so their own methods cannot be
+  // invoked by reflection from it.
+  // ---------------------------------------------------------------------------
+
+  /** Public Servlet-like wrapper, like {@code HttpServletRequestWrapper}. */
+  public static class PublicServletRequestWrapper {
+    private final Map<String, String> headers;
+
+    PublicServletRequestWrapper(Map<String, String> headers) {
+      this.headers = headers;
+    }
+
+    public String getHeader(String name) {
+      return headers.get(name);
+    }
+
+    public String getQueryString() {
+      return null;
+    }
+
+    public Object[] getCookies() {
+      return null;
+    }
+
+    public String getScheme() {
+      return "https";
+    }
+
+    public String getRequestURI() {
+      return "/form";
+    }
+  }
+
+  /** Like {@code StrictHttpFirewall$StrictFirewalledRequest}, which overrides getHeader. */
+  private static final class FirewalledServletRequest extends PublicServletRequestWrapper {
+    FirewalledServletRequest(Map<String, String> headers) {
+      super(headers);
+    }
+
+    @Override
+    public String getHeader(String name) {
+      return super.getHeader(name);
+    }
+  }
+
+  /** Public headers type, like Spring's {@code HttpHeaders}. */
+  public static class PublicHttpHeaders {
+    private final Map<String, String> first;
+
+    PublicHttpHeaders(Map<String, String> first) {
+      this.first = first;
+    }
+
+    public String getFirst(String name) {
+      return first.get(name);
+    }
+  }
+
+  /** Public WebFlux-like request, like {@code ServerHttpRequestDecorator}. */
+  public static class PublicServerHttpRequest {
+    private final Map<String, String> headers;
+
+    PublicServerHttpRequest(Map<String, String> headers) {
+      this.headers = headers;
+    }
+
+    public PublicHttpHeaders getHeaders() {
+      return new PublicHttpHeaders(headers);
+    }
+
+    public URI getURI() {
+      return URI.create("https://shop.example.com/form");
+    }
+  }
+
+  /** Like Spring Security's {@code StrictFirewallHttpRequest}, which overrides getHeaders. */
+  private static final class FirewalledServerHttpRequest extends PublicServerHttpRequest {
+    private final Map<String, String> headers;
+
+    FirewalledServerHttpRequest(Map<String, String> headers) {
+      super(headers);
+      this.headers = headers;
+    }
+
+    @Override
+    public PublicHttpHeaders getHeaders() {
+      return new FirewalledHttpHeaders(headers);
+    }
+  }
+
+  /** Like the firewall's headers, which override getFirst. */
+  private static final class FirewalledHttpHeaders extends PublicHttpHeaders {
+    FirewalledHttpHeaders(Map<String, String> first) {
+      super(first);
+    }
+
+    @Override
+    public String getFirst(String name) {
+      return super.getFirst(name);
+    }
+  }
+
+  private static Map<String, String> shopHeaders() {
+    Map<String, String> headers = new HashMap<String, String>();
+    headers.put("Host", "shop.example.com");
+    headers.put("Referer", "https://shop.example.com/p/red-shoe");
+    return headers;
+  }
+
+  @Test
+  @DisplayName("Servlet: non-public firewall wrapper keeps URLs and the cookie domain")
+  void testNonPublicServletWrapper() {
+    List<CookieSetting> result =
+        builder.processRequestFromContext(new FirewalledServletRequest(shopHeaders()));
+    assertThat(builder.getEventSourceUrl())
+        .isEqualTo("https://shop.example.com/form." + APPENDIX_NET_NEW);
+    assertThat(builder.getReferrerUrl())
+        .isEqualTo("https://shop.example.com/p/red-shoe." + APPENDIX_NO_CHANGE);
+    assertThat(findCookie(result, Constants.FBP_COOKIE_NAME).domain).isEqualTo("shop.example.com");
+  }
+
+  @Test
+  @DisplayName("WebFlux: non-public firewall request and headers keep URLs and the cookie domain")
+  void testNonPublicWebFluxRequest() {
+    List<CookieSetting> result =
+        builder.processRequestFromContext(new FirewalledServerHttpRequest(shopHeaders()));
+    assertThat(builder.getEventSourceUrl())
+        .isEqualTo("https://shop.example.com/form." + APPENDIX_NET_NEW);
+    assertThat(builder.getReferrerUrl())
+        .isEqualTo("https://shop.example.com/p/red-shoe." + APPENDIX_NO_CHANGE);
+    assertThat(findCookie(result, Constants.FBP_COOKIE_NAME).domain).isEqualTo("shop.example.com");
   }
 
   // ---------------------------------------------------------------------------
