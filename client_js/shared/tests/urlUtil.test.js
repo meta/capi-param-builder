@@ -29,6 +29,14 @@ describe('getURLParameter', () => {
     });
   });
 
+  it('should return empty string when fbclid has a malformed escape', () => {
+    ['http://a.com/?fbclid=%E0%A4%A', 'http://a.com/?fbclid=%ZZ&foo=bar'].forEach(
+      (url) => {
+        expect(getURLParameter(url, 'fbclid')).toEqual('');
+      }
+    );
+  });
+
   it('should return null when fbclid is not present', () => {
     [
       'http://warbyparker.com/',
@@ -42,6 +50,14 @@ describe('getURLParameter', () => {
 });
 
 describe('getURLParametersFromUrlList', () => {
+  it('skips a malformed page fbclid and falls back to the next URL', () => {
+    const param = getURLParametersFromUrlList(
+      ['http://a.com/?fbclid=%E0%A4', 'http://a.com/prev?fbclid=REF'],
+      'fbclid'
+    );
+    expect(param).toEqual('REF');
+  });
+
   it('Input one single url with expected params', () => {
     const param = getURLParametersFromUrlList(
       ['http://warbyparker.com/?fbclid=12345&test=abcd'],

@@ -12,7 +12,13 @@ function getURLParameter(url, parameter) {
   const results = regex.exec(url);
   if (!results) return null;
   if (!results[2]) return '';
-  return decodeURIComponent(results[2].replace(/\+/g, ' '));
+  try {
+    return decodeURIComponent(results[2].replace(/\+/g, ' '));
+  } catch (e) {
+    // A malformed escape (e.g. a truncated `%E0`) counts as empty, so it
+    // cannot stop cookie and IP collection.
+    return '';
+  }
 }
 
 function getURLParametersFromUrlList(urlList, parameter) {

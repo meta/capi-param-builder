@@ -192,6 +192,22 @@ describe('Test clientParamBuilder', () => {
     );
   });
 
+  test('a malformed fbclid escape does not stop collection', async () => {
+    // Undo the in-app browser mocks of the tests above.
+    window.webkit = null;
+    Object.defineProperty(window.navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (X11; Linux x86_64)',
+      writable: true,
+    });
+    const params = await processAndCollectAllParams(
+      'http://test.com/?fbclid=%E0%A4%A'
+    );
+    expect(params[CLICKTHROUGH_COOKIE_NAME]).toEqual('');
+    expect(params[DOMAIN_SCOPED_BROWSER_ID_COOKIE_NAME]).toMatch(
+      new RegExp(`^fb.0.[0-9]+.[0-9]+.${APPENDIX_NET_NEW_STR}$`)
+    );
+  });
+
   test.each([
     'xx.1.1700000000000.AAA',
     'fb.a.b.AAA',
