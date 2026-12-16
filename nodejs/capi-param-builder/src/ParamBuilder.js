@@ -165,17 +165,25 @@ class ParamBuilder {
     this.fbp = this._preprocessCookie(cookies, Constants.FBP_NAME_STRING);
 
     const referer_query = this._getRefererQuery(referer);
-    const new_fbc_payload = this.fbc_param_configs.reduce((acc, param_config) => {
+    let new_fbc_payload = this.fbc_param_configs.reduce((acc, param_config) => {
       if (!acc) {
         acc = '';
       }
-      if (queries && queries[param_config.query]) {
-        acc = this._buildParamConfigs(acc, param_config.query, param_config.prefix, queries[param_config.query]);
-      } else if (referer_query && referer_query.get(param_config.query)) {
-        acc = this._buildParamConfigs(acc, param_config.query, param_config.prefix, referer_query.get(param_config.query));
+      // Only a non-empty string counts: a framework parser can hand over an
+      // array or object for `fbclid=A&fbclid=B` or `fbclid[0]=B`, which
+      // Client JS never treats as a click ID.
+      const value = queries ? queries[param_config.query] : undefined;
+      if (typeof value === 'string' && value !== '') {
+        acc = this._buildParamConfigs(acc, param_config.query, param_config.prefix, value);
+      } else if (referer_query && referer_query[param_config.query]) {
+        acc = this._buildParamConfigs(acc, param_config.query, param_config.prefix, referer_query[param_config.query]);
       }
       return acc;
     }, '');
+    // Client JS ignores click IDs longer than 500 characters.
+    if (new_fbc_payload.length > Constants.MAX_CLICK_ID_LENGTH) {
+      new_fbc_payload = '';
+    }
 
     // set fbp if none exists
     if (!this.fbp) {
@@ -277,16 +285,13 @@ class ParamBuilder {
     return getNormalizedAndHashedPII(piiValue, dataType);
   }
 
+  // Same parsing as the request URL (first occurrence wins, strict
+  // decoding), and no URL constructor that throws on a malformed Referer.
   _getRefererQuery(referer_url) {
-    if (!referer_url) {
+    if (typeof referer_url !== 'string' || referer_url === '') {
       return null;
     }
-    if (!referer_url.includes('://')) {
-      referer_url = 'http://' + referer_url;
-    }
-    const referer = new URL(referer_url);
-    const query = new URLSearchParams(referer.search);
-    return query;
+    return RequestContextAdaptor.parseQueryString(referer_url);
   }
   _computeETLDPlus1ForHost(host) {
     if (this.etld_plus_1 === null || this.host !== host) {

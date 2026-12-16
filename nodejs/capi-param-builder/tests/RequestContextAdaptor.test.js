@@ -171,14 +171,56 @@ describe('RequestContextAdaptor', () => {
             expect(result.query_params).toEqual({ param1: 'value1', param2: 'value2' });
         });
 
-        test('query object takes precedence over URL parsing', () => {
+        test('raw URL takes precedence over the framework query object', () => {
             const req = {
                 headers: { host: 'example.com' },
                 query: { from_query: 'true' },
                 url: '/path?from_url=true',
             };
             const result = RequestContextAdaptor.extract(req);
-            expect(result.query_params).toEqual({ from_query: 'true' });
+            expect(result.query_params).toEqual({ from_url: 'true' });
+        });
+
+        // Issue #45: resolve the query the way Client JS does, not the way
+        // Express `qs` / Node `querystring` do.
+        test('repeated keys keep the first value, bracketed keys stay literal', () => {
+            const req = {
+                headers: { host: 'example.com' },
+                url: '/path?fbclid=A&fbclid=B&x[0]=1&p=a+b',
+            };
+            const result = RequestContextAdaptor.extract(req);
+            expect(result.query_params).toEqual({ fbclid: 'A', 'x[0]': '1', p: 'a b' });
+        });
+
+        test('framework query object is used when the URL has no query string', () => {
+            const req = {
+                headers: { host: 'example.com' },
+                query: { fbclid: 'Q' },
+                url: '/rewritten/path',
+            };
+            const result = RequestContextAdaptor.extract(req);
+            expect(result.query_params).toEqual({ fbclid: 'Q' });
+        });
+
+        test('Express req.query arrays are ignored in favour of originalUrl', () => {
+            const req = {
+                headers: { host: 'example.com' },
+                query: { fbclid: ['A', 'B'] },
+                url: '/mounted?fbclid=A&fbclid=B',
+                originalUrl: '/app/mounted?fbclid=A&fbclid=B',
+            };
+            const result = RequestContextAdaptor.extract(req);
+            expect(result.query_params).toEqual({ fbclid: 'A' });
+        });
+
+        test('a value that fails to decode still claims its key', () => {
+            const req = {
+                headers: { host: 'example.com' },
+                url: '/path?fbclid=%E0%A4&fbclid=B&__proto__=x#fbclid=C',
+            };
+            const result = RequestContextAdaptor.extract(req);
+            expect(result.query_params.fbclid).toBe('');
+            expect(Object.prototype.hasOwnProperty.call(result.query_params, '__proto__')).toBe(true);
         });
 
         test('extract query params with URL-encoded values', () => {
@@ -525,7 +567,7 @@ describe('RequestContextAdaptor', () => {
                     cookie: 'hapi_session=hapi123',
                 },
                 socket: { remoteAddress: '192.168.0.1' },
-                url: '/hapi/endpoint',
+                url: '/hapi/endpoint?hapi_param=value',
             };
 
             const hapiReq = {
@@ -943,10 +985,20 @@ describe('RequestContextAdaptor', () => {
             expect(result.cookies.jwt).toBe('eyJ+payload');
         });
 
+        test('repeated cookie names keep the first value, as Client JS does', () => {
+            const req = {
+                headers: {
+                    cookie: '_fbc=fb.1.1700000000000.AAA; _fbc=fb.1.1700000001000.BBB',
+                },
+            };
+            const result = RequestContextAdaptor.extract(req);
+            expect(result.cookies._fbc).toBe('fb.1.1700000000000.AAA');
+        });
+
         test('one malformed cookie does not drop other valid cookies', () => {
             // %E0 by itself is an incomplete UTF-8 escape and throws URIError
-            // from decodeURIComponent. Per-pair isolation should skip only
-            // the malformed pair instead of returning {}.
+            // from decodeURIComponent. The malformed value is kept raw, as
+            // Client JS reads it, and the other cookies are unaffected.
             const req = {
                 headers: { cookie: 'valid=value; bad=%E0%A4; another=test' },
             };
@@ -955,7 +1007,15 @@ describe('RequestContextAdaptor', () => {
 
             expect(result.cookies.valid).toBe('value');
             expect(result.cookies.another).toBe('test');
-            expect(result.cookies.bad).toBeUndefined();
+            expect(result.cookies.bad).toBe('%E0%A4');
+        });
+
+        test('an undecodable first cookie still wins over a later one', () => {
+            const req = {
+                headers: { cookie: '_fbc=fb.1.123.A%E0; _fbc=fb.1.123.BBB' },
+            };
+            const result = RequestContextAdaptor.extract(req);
+            expect(result.cookies._fbc).toBe('fb.1.123.A%E0');
         });
 
         test('cookie with empty key (orphan = at start) is skipped', () => {

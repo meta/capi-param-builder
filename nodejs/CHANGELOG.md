@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 - DOB normalization drops impossible calendar dates (for example `02-31-1999` or `02-29-2023`) instead of normalizing them; the day must exist in the given month and year.
+- Resolve ambiguous click-ID inputs the same way as Client JS ([#45](https://github.com/facebook/capi-param-builder/issues/45)):
+  - `processRequestFromContext` reads the query from the raw request URL, so the first `fbclid` wins and `fbclid[0]=…` is ignored. Before, it used Express's `req.query`, which turned `?fbclid=A&fbclid=B` into the click ID `A,B` and `?fbclid[a]=B` into `[object Object]`. Without Express it used `URLSearchParams`, where the last `fbclid` won.
+  - Only a non-empty string counts as a click ID, so arrays and objects passed to `processRequest` are ignored.
+  - The first `_fbc` cookie in the Cookie header wins (it used to be the last). A cookie that fails to decode is kept raw instead of being dropped, so it still counts as the first.
+  - The framework's `req.query` is still used when the request URL has no query string.
+  - Click IDs longer than 500 characters are ignored.
+  - An `fbclid` with a malformed percent-escape or invalid UTF-8 is ignored. The referer is parsed the same way as the request URL.
+  - A malformed Referer header no longer makes `processRequest` throw.
+  - The example server uses `processRequestFromContext`.
 - Accept `_fbc` and `_fbp` cookies whose appendix is any 8 characters, as Client JS, the other server SDKs and Meta's cookie parser do ([#45](https://github.com/facebook/capi-param-builder/issues/45)). v1.3.2 rejected these cookies, so the server dropped click IDs the browser kept. `_fbi` appendix validation is unchanged.
 
 ## v1.3.2

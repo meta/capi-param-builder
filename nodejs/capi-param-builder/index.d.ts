@@ -175,7 +175,7 @@ export declare class ParamBuilder {
   private _validateCoreStructure(segments: string[]): boolean;
   private _updateCookieWithLanguageToken(cookie_value: string, cookie_name: string): string;
   private _isDigit(str: string): boolean;
-  private _getRefererQuery(referer_url: string | null): URLSearchParams | null;
+  private _getRefererQuery(referer_url: string | null): Record<string, string> | null;
   private _computeETLDPlus1ForHost(host: string): void;
   private _getEtldPlus1(hostname: string): string;
   private _extractHostFromHttpHost(value: string): string | null;

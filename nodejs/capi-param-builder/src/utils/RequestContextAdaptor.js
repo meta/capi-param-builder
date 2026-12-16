@@ -14,13 +14,21 @@ const PlainDataObject = require('../model/PlainDataObject');
  *
  * Splits each pair on the FIRST `=` only, so values containing literal `=`
  * (e.g. base64 padding in `_fbc=fb.1.123.YWJjZA==`) are preserved intact.
- * Decode failures are isolated per pair so one malformed `%XX` does not
- * drop every cookie.
+ * A key or value that fails to decode is kept raw, as Client JS reads it, so
+ * it still claims its name and a later same-name cookie cannot take over.
  *
  * @param {string} str - The string to parse
  * @param {string} delimiter - The delimiter to split on
  * @returns {Object.<string, string>} - The parsed key-value pairs
  */
+function decodeOrRaw(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch (e) {
+    return value;
+  }
+}
+
 function strToMap(str, delimiter) {
   const acc = {};
   for (const pair of str.split(delimiter)) {
@@ -29,32 +37,57 @@ function strToMap(str, delimiter) {
       // Skip malformed pairs (no `=`) and pairs with empty key.
       continue;
     }
-    const rawKey = pair.substring(0, eq).trim();
-    const rawVal = pair.substring(eq + 1).trim();
-    try {
-      acc[decodeURIComponent(rawKey)] = decodeURIComponent(rawVal);
-    } catch (e) {
-      // Per-pair isolation: skip only the malformed pair, keep the rest.
+    const key = decodeOrRaw(pair.substring(0, eq).trim());
+    // First occurrence wins, as in Client JS and browsers' own ordering of
+    // same-name cookies (most specific Path, then oldest, first).
+    if (!Object.prototype.hasOwnProperty.call(acc, key)) {
+      acc[key] = decodeOrRaw(pair.substring(eq + 1).trim());
     }
   }
   return acc;
 }
 
 /**
- * Helper: Parse query parameters safely from a URL path.
- * Uses a dummy base to handle relative URLs without needing the real Host header.
+ * Helper: Parse query parameters from a URL path the way Client JS reads
+ * them: the first occurrence of a key wins, keys are kept literally (no
+ * `a[0]` arrays) and `+` decodes to a space. A value that fails to decode
+ * still claims its key (as an empty string), so a later duplicate cannot
+ * take its place.
  * @param {string} path - The URL path (e.g., "/page?id=123")
  * @returns {Object.<string, string>}
  */
 function parseQueryString(path) {
-  try {
-    // We use a dummy base ('http://n') because the URL constructor requires one
-    // for relative paths. We only care about searchParams, so the base is irrelevant.
-    const urlObj = new URL(path, 'http://n');
-    return Object.fromEntries(urlObj.searchParams);
-  } catch (e) {
+  const params = new Map();
+  const start = path.indexOf('?');
+  if (start < 0) {
     return {};
   }
+  let query = path.substring(start + 1);
+  const hash = query.indexOf('#');
+  if (hash >= 0) {
+    query = query.substring(0, hash);
+  }
+  const decode = (s) => decodeURIComponent(s.replace(/\+/g, ' '));
+  for (const pair of query.split('&')) {
+    const eq = pair.indexOf('=');
+    let key;
+    try {
+      key = decode(eq < 0 ? pair : pair.substring(0, eq));
+    } catch (e) {
+      continue;
+    }
+    if (key === '' || params.has(key)) {
+      continue;
+    }
+    let value = '';
+    try {
+      value = decode(eq < 0 ? '' : pair.substring(eq + 1));
+    } catch (e) {
+      // Keep the key with an empty value.
+    }
+    params.set(key, value);
+  }
+  return Object.fromEntries(params);
 }
 
 /**
@@ -111,15 +144,18 @@ class RequestContextAdaptor {
         remote_address = request.socket.remoteAddress;
       }
 
-      // Query Params (Try framework first, then fallback to manual).
-      // Reject arrays explicitly: `typeof [] === 'object'` is true in JS
-      // and an array would silently get stored as the query bag, breaking
-      // downstream `queries[paramName]` lookups.
-      if (req.query && typeof req.query === 'object' && !Array.isArray(req.query)) {
+      // Query Params. Parse the raw URL first: framework parsers (Express
+      // `qs`, Fastify / Node `querystring`) turn `fbclid=A&fbclid=B` and
+      // `fbclid[0]=B` into arrays, while Client JS uses the first literal
+      // `fbclid`. Fall back to the framework object only when the URL has
+      // no query string. Reject arrays: `typeof [] === 'object'` in JS.
+      const raw_url = typeof req.originalUrl === 'string' ? req.originalUrl : request.url;
+      const has_framework_query =
+        req.query && typeof req.query === 'object' && !Array.isArray(req.query);
+      if (typeof raw_url === 'string' && (raw_url.includes('?') || !has_framework_query)) {
+        query_params = parseQueryString(raw_url);
+      } else if (has_framework_query) {
         query_params = req.query;
-      } else if (request.url) {
-        // Fallback: Manually parse using our safe helper
-        query_params = parseQueryString(request.url);
       }
 
       // Cookies (Try framework first, then fallback to manual). Same
@@ -157,5 +193,7 @@ class RequestContextAdaptor {
     );
   }
 }
+
+RequestContextAdaptor.parseQueryString = parseQueryString;
 
 module.exports = RequestContextAdaptor;

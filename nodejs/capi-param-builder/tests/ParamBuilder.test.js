@@ -222,6 +222,65 @@ describe('ParamBuilder base unit test', () => {
     }
   );
 
+  // Issue #45: only a non-empty string is a click ID; Express `qs` hands
+  // over arrays and objects for repeated or bracketed parameters.
+  test.each([[['A', 'B']], [['B']], [{ a: 'B' }], [''], [42]])(
+    'ignores non-string or empty fbclid %j',
+    (value) => {
+      const builder = new ParamBuilder();
+      builder.processRequest('walmart.com', { fbclid: value }, {});
+      expect(builder.getFbc()).toEqual(null);
+    }
+  );
+
+  test('falls back to the referer when the page fbclid is empty', () => {
+    const builder = new ParamBuilder();
+    builder.processRequest('walmart.com', { fbclid: '' }, {}, 'https://walmart.com/?fbclid=REF');
+    expect(builder.getFbc()).toEqual(`fb.1.${DUMMY_TIMESTAMP}.REF.${DUMMY_APPENDIX_NET_NEW}`);
+  });
+
+  test('ignores click IDs longer than 500 characters, as Client JS does', () => {
+    const builder = new ParamBuilder();
+    builder.processRequest('walmart.com', { fbclid: 'a'.repeat(501) }, {});
+    expect(builder.getFbc()).toEqual(null);
+
+    builder.processRequest('walmart.com', {}, {}, `https://walmart.com/?fbclid=${'r'.repeat(501)}`);
+    expect(builder.getFbc()).toEqual(null);
+
+    const existing = `fb.1.123.abc.${DUMMY_APPENDIX_NO_CHANGE}`;
+    builder.processRequest('walmart.com', { fbclid: 'a'.repeat(501) }, { _fbc: existing });
+    expect(builder.getFbc()).toEqual(existing);
+
+    builder.processRequest('walmart.com', { fbclid: 'a'.repeat(500) }, {});
+    expect(builder.getFbc()).toEqual(`fb.1.${DUMMY_TIMESTAMP}.${'a'.repeat(500)}.${DUMMY_APPENDIX_NET_NEW}`);
+  });
+
+  test.each(['not a url', 'http://[bad', 'https://walmart.com/#fbclid=REF', '?fbclid=%E0%A4'])(
+    'a malformed referer %s does not throw',
+    (referer) => {
+      const builder = new ParamBuilder();
+      expect(() => builder.processRequest('walmart.com', {}, {}, referer)).not.toThrow();
+      expect(builder.getFbc()).toEqual(null);
+      expect(builder.getFbp()).not.toEqual(null);
+    }
+  );
+
+  test.each([
+    'https://exa mple.com/?fbclid=REF',
+    'https://walmart.com/p?x=a|b{c}^d`e&fbclid=REF#frag',
+    'https://walmart.com/?fbclid=REF&fbclid=OTHER',
+  ])('reads the first referer fbclid from %s', (referer) => {
+    const builder = new ParamBuilder();
+    builder.processRequest('walmart.com', {}, {}, referer);
+    expect(builder.getFbc()).toEqual(`fb.1.${DUMMY_TIMESTAMP}.REF.${DUMMY_APPENDIX_NET_NEW}`);
+  });
+
+  test('an empty first referer fbclid hides later ones, as in Client JS', () => {
+    const builder = new ParamBuilder();
+    builder.processRequest('walmart.com', {}, {}, 'https://walmart.com/?fbclid=&fbclid=RB');
+    expect(builder.getFbc()).toEqual(null);
+  });
+
   test.each(['zz', 'AAAAAAA', 'AAAAAAAAA'])(
     'rejects _fbc cookie with appendix %s',
     (appendix) => {

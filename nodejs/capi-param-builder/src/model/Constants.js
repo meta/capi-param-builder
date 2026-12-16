@@ -15,6 +15,7 @@ class Constants {
     static IPV4_REGEX = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
     static IPV6_SEG_REGEX = /^[0-9a-fA-F]{1,4}$/;
     static FBCLID_STRING = 'fbclid';
+    static MAX_CLICK_ID_LENGTH = 500;
     static CLICK_ID_STRING = 'clickid';
     static FBC_NAME_STRING = '_fbc';
     static FBP_NAME_STRING = '_fbp';

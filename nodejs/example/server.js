@@ -7,7 +7,6 @@
  */
 const { createServer } = require('node:http');
 const { ParamBuilder } = require('capi-param-builder-nodejs');
-const url = require('url');
 
 const hostname = 'localhost';//'127.0.0.1';
 const port = 3000;
@@ -15,13 +14,6 @@ const port = 3000;
 const server = createServer((req, res) => {
   res.statusCode = 200;
   res.setHeader('Content-Type', 'text/plain');
-
-  // Get query params
-  const myURL = new URL(req.url, `http://${req.headers.host}`);
-  const params = Array.from(myURL.searchParams.entries()).reduce((total, [key, value]) => {
-    total[key] = value;
-    return total;
-  }, {});
 
   // Get ETLD+1 as cookie's domain, there're 3 options:
   // 1. (Recommended)Provide a list of etld+1, we'll match your current host with the domain.
@@ -34,16 +26,10 @@ const server = createServer((req, res) => {
   //    We'll provide a guess on your domain by one level down your input host.
   //    const builder = new ParamBuilder();
   const builder = new ParamBuilder(["example.com", "localhost"]);
-  // Get cookies from request
-  const requestCookies = parseCookie(req.headers.cookie);
-  builder.processRequest(
-    req.headers.host, // host
-    params, // query params
-    requestCookies, // current cookie
-    req.headers.referer, // optional, help enhance the accurancy
-    req.headers['x-forwarded-for'] ?? null,
-    req.socket.remoteAddress ?? null
-  );
+  // Reads host, query, cookies, referer and client IP from the request. The
+  // raw URL and Cookie header are parsed so that a repeated fbclid or _fbc
+  // resolves to the first value, as in Client JS.
+  builder.processRequestFromContext(req);
   // Save cookies to response
   const responseCookies = [];
   for (const cookie of builder.getCookiesToSet()) {
@@ -74,19 +60,6 @@ const server = createServer((req, res) => {
     "pii4: " + pii4 + "\n"
   );
 });
-
-function parseCookie(cookieString) {
-  if (!cookieString) {
-    return null;
-  }
-  const cookies = {};
-  const items = cookieString.split('; ');
-  for (const item of items) {
-    const [name, value] = item.split('=');
-    cookies[name] = value;
-  }
-  return cookies;
-}
 
 server.listen(port, hostname, () => {
   console.log(`Server running at http://${hostname}:${port}/`);
