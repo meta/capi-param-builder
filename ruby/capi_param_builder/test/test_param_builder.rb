@@ -6,6 +6,7 @@
 
 # minitest
 require 'minitest/autorun'
+require 'open3'
 require_relative '../lib/capi_param_builder'
 require 'test_etld_plus_one_resolver'
 require_relative '../lib/model/fbc_param_configs'
@@ -55,6 +56,28 @@ class TestParamBuilder < Minitest::Test
     ensure
         ReleaseConfig.send(:remove_const, :VERSION)
         ReleaseConfig.const_set(:VERSION, tmp_original_version)
+    end
+
+    def test_loads_without_base64_gem
+        # Under Bundler on Ruby 3.4+, `require 'base64'` raises LoadError
+        # unless the app's Gemfile lists the gem. Simulate that in a child.
+        lib = File.expand_path('../lib/capi_param_builder', __dir__)
+        script = <<~RUBY
+            module Kernel
+              alias_method :original_require, :require
+              def require(name)
+                raise LoadError, 'cannot load such file -- base64' if name == 'base64'
+                original_require(name)
+              end
+            end
+            require #{lib.inspect}
+            ReleaseConfig.send(:remove_const, :VERSION)
+            ReleaseConfig.const_set(:VERSION, '1.15.24')
+            print ParamBuilder.new.send(:get_appendix, ParamBuilder::APPENDIX_NET_NEW)
+        RUBY
+        output, status = Open3.capture2e(RbConfig.ruby, '-e', script)
+        assert(status.success?, output)
+        assert_equal("AQUCAQ8Y", output)
     end
 
     def test_process_request_with_fbc_fbp_updated

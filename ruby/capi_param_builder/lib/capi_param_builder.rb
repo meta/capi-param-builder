@@ -13,7 +13,6 @@ require_relative 'util/pixel_cookie'
 require_relative 'release_config'
 require 'set'
 require 'cgi'
-require 'base64'
 
 class ParamBuilder
   FBC_NAME = "_fbc"
@@ -91,7 +90,9 @@ class ParamBuilder
 
       # Convert to bytes and then to base64url-safe string
       byte_data = bytes_array.pack("C*")  # Pack as unsigned chars (bytes)
-      base64_encoded = Base64.encode64(byte_data).strip  # Remove newlines
+      # pack("m0") is strict base64; the base64 gem is not a default gem
+      # since Ruby 3.4, so Bundler apps without it could not load the SDK
+      base64_encoded = [byte_data].pack("m0")
       # Make it URL-safe by replacing characters
       base64url_safe = base64_encoded.tr('+/', '-_').gsub(/=+$/, '')
       return base64url_safe
