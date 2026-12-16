@@ -140,6 +140,11 @@ class TestRequestContextAdaptorWSGI(unittest.TestCase):
         result = RequestContextAdaptor.extract(environ)
         self.assertEqual(result.query_params["tag"], ["a", "b", "c"])
 
+    def test_extract_query_params_undecodable_value_keeps_position(self):
+        environ = {"QUERY_STRING": "fbclid=%ZZ&fbclid=%E0%A4&fbclid=a+b%2D"}
+        result = RequestContextAdaptor.extract(environ)
+        self.assertEqual(result.query_params["fbclid"], ["", "", "a b-"])
+
     def test_extract_query_params_empty_query_string(self):
         environ = {"QUERY_STRING": ""}
         result = RequestContextAdaptor.extract(environ)
@@ -158,6 +163,14 @@ class TestRequestContextAdaptorWSGI(unittest.TestCase):
         }
         result = RequestContextAdaptor.extract(environ)
         self.assertEqual(result.cookies, {"cookie1": "value1", "cookie2": "value2"})
+
+    def test_extract_cookies_repeated_name_keeps_first(self):
+        # Issue #45: Client JS and the other SDKs use the first `_fbc`.
+        environ = {
+            "HTTP_COOKIE": "_fbc=fb.1.1700000000000.AAA; _fbc=fb.1.1700000001000.BBB"
+        }
+        result = RequestContextAdaptor.extract(environ)
+        self.assertEqual(result.cookies["_fbc"], "fb.1.1700000000000.AAA")
 
     def test_extract_cookies_with_empty_value(self):
         environ = {"HTTP_COOKIE": "empty=; normal=value"}

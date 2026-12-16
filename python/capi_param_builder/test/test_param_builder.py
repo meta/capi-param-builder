@@ -5,6 +5,8 @@
 # LICENSE file in the root directory of this source tree.
 
 import unittest
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import List
 from unittest.mock import patch
 
@@ -131,13 +133,13 @@ class TestParamBuilder(unittest.TestCase):
         res = builder.process_request(
             "balabala.test.example.com",
             {},
-            {"_fbc": "fb.1.xxx.abcd"},  # valid fbc
+            {"_fbc": "fb.1.123.abcd"},  # valid fbc
         )
         self.assertEqual(2, len(res))
         for cookie in res:
             if cookie.name == "_fbc":
                 self.assertEqual(
-                    cookie.value, f"fb.1.xxx.abcd.{APPENDIX_NO_CHANGE_V1_0_1}"
+                    cookie.value, f"fb.1.123.abcd.{APPENDIX_NO_CHANGE_V1_0_1}"
                 )  # normal
                 self.assertEqual("example.com", cookie.domain)
             else:
@@ -278,7 +280,7 @@ class TestParamBuilder(unittest.TestCase):
         res = builder.process_request(
             "balabala.test.example.com",
             {},
-            {"_fbc": "fb.1.xxx.abcd.Bg"},  # valid fbc cookie
+            {"_fbc": "fb.1.123.abcd.Bg"},  # valid fbc cookie
         )
         self.assertEqual(1, len(res))
         for cookie in res:
@@ -287,7 +289,7 @@ class TestParamBuilder(unittest.TestCase):
             self.assertTrue(
                 (cookie.value).endswith(f".{APPENDIX_NET_NEW_V1_0_1}")
             )  # new fbp
-        self.assertEqual("fb.1.xxx.abcd.Bg", builder.get_fbc())  # no change for fbc
+        self.assertEqual("fb.1.123.abcd.Bg", builder.get_fbc())  # no change for fbc
         self.assertEqual(res, builder.get_cookies_to_set())
         pass
 
@@ -425,3 +427,167 @@ class TestParamBuilder(unittest.TestCase):
         self.assertEqual("fb.1.123.fbptest.Ag", builder.get_fbp())  # no change for fbp
         self.assertEqual(res, builder.get_cookies_to_set())
         pass
+
+    # Issue #45: resolve the same inputs as Client JS, PHP and Node.
+
+    def test_rejects_fbc_cookie_with_malformed_structure(self) -> None:
+        for fbc in [
+            "xx.1.123.abc",
+            "fb.a.b.abc",
+            "fb.1x.123.abc",
+            "fb.-1.123abc.abc",
+            "fb.1.123..AQ",
+            "fb.1.123.abc.",
+            "fb.\u00b9.123.abc",
+        ]:
+            builder = ParamBuilder()
+            builder.process_request("walmart.com", {}, {"_fbc": fbc})
+            self.assertIsNone(builder.get_fbc(), fbc)
+
+    def test_empty_fbclid_is_not_a_click_id(self) -> None:
+        for queries in [
+            {"fbclid": [""]},
+            {"fbclid": ["", "B"]},
+            {"fbclid": []},
+            {"fbclid": ""},
+        ]:
+            builder = ParamBuilder()
+            cookies = builder.process_request("walmart.com", queries, {})
+            self.assertIsNone(builder.get_fbc(), queries)
+            self.assertEqual(["_fbp"], [c.name for c in cookies])
+
+    def test_empty_page_fbclid_falls_back_to_referer(self) -> None:
+        builder = ParamBuilder()
+        builder.process_request(
+            "walmart.com",
+            {"fbclid": [""]},
+            {},
+            "https://walmart.com/?fbclid=REF",
+        )
+        self.assertTrue(builder.get_fbc().endswith(f".REF.{APPENDIX_NET_NEW_V1_0_1}"))
+
+    def test_referer_uses_first_fbclid_even_when_empty(self) -> None:
+        builder = ParamBuilder()
+        builder.process_request(
+            "walmart.com", {}, {}, "https://walmart.com/?fbclid=&fbclid=RB"
+        )
+        self.assertIsNone(builder.get_fbc())
+
+        builder.process_request(
+            "walmart.com", {}, {}, "https://walmart.com/?fbclid=RA&fbclid=RB"
+        )
+        self.assertTrue(builder.get_fbc().endswith(f".RA.{APPENDIX_NET_NEW_V1_0_1}"))
+
+    def test_multi_value_dict_uses_first_value(self) -> None:
+        class QueryDict(dict):
+            """Django-style: get() returns the LAST value."""
+
+            def get(self, key, default=None):
+                values = super().get(key)
+                return values[-1] if values else default
+
+            def getlist(self, key):
+                return super().get(key, [])
+
+        builder = ParamBuilder()
+        builder.process_request("walmart.com", QueryDict(fbclid=["A", "B"]), {})
+        self.assertTrue(builder.get_fbc().endswith(f".A.{APPENDIX_NET_NEW_V1_0_1}"))
+
+    def test_multi_value_mapping_with_getall_uses_first_value(self) -> None:
+        class MultiDictLike(Mapping):
+            """aiohttp/multidict: getall() raises KeyError when missing."""
+
+            def __init__(self, items):
+                self._items = items
+
+            def __getitem__(self, key):
+                for k, v in self._items:
+                    if k == key:
+                        return v
+                raise KeyError(key)
+
+            def __iter__(self):
+                return iter(dict(self._items))
+
+            def __len__(self):
+                return len(dict(self._items))
+
+            def getall(self, key):
+                values = [v for k, v in self._items if k == key]
+                if not values:
+                    raise KeyError(key)
+                return values
+
+        builder = ParamBuilder()
+        builder.process_request(
+            "walmart.com", MultiDictLike([("fbclid", "A"), ("fbclid", "B")]), {}
+        )
+        self.assertTrue(builder.get_fbc().endswith(f".A.{APPENDIX_NET_NEW_V1_0_1}"))
+
+        builder = ParamBuilder()
+        builder.process_request("walmart.com", MultiDictLike([("x", "1")]), {})
+        self.assertIsNone(builder.get_fbc())
+
+    def test_plain_mapping_is_accepted(self) -> None:
+        builder = ParamBuilder()
+        builder.process_request("walmart.com", MappingProxyType({"fbclid": ["A"]}), {})
+        self.assertTrue(builder.get_fbc().endswith(f".A.{APPENDIX_NET_NEW_V1_0_1}"))
+
+    def test_click_id_length_is_counted_in_utf16_units(self) -> None:
+        builder = ParamBuilder()
+        # 200 CJK characters: 200 UTF-16 units, kept by Client JS.
+        builder.process_request("walmart.com", {"fbclid": ["\u65e5" * 200]}, {})
+        self.assertIsNotNone(builder.get_fbc())
+        # 300 emoji: 600 UTF-16 units, ignored by Client JS.
+        builder.process_request("walmart.com", {"fbclid": ["\U0001f600" * 300]}, {})
+        self.assertIsNone(builder.get_fbc())
+
+    def test_ignores_click_id_longer_than_500_characters(self) -> None:
+        builder = ParamBuilder()
+        builder.process_request("walmart.com", {"fbclid": ["a" * 501]}, {})
+        self.assertIsNone(builder.get_fbc())
+
+        builder.process_request(
+            "walmart.com", {}, {}, "https://walmart.com/?fbclid=" + "r" * 501
+        )
+        self.assertIsNone(builder.get_fbc())
+
+        existing = f"fb.1.123.abc.{APPENDIX_NO_CHANGE_V1_0_1}"
+        builder.process_request(
+            "walmart.com", {"fbclid": ["a" * 501]}, {"_fbc": existing}
+        )
+        self.assertEqual(existing, builder.get_fbc())
+
+        builder.process_request("walmart.com", {"fbclid": ["a" * 500]}, {})
+        self.assertTrue(
+            builder.get_fbc().endswith(f".{'a' * 500}.{APPENDIX_NET_NEW_V1_0_1}")
+        )
+
+    def test_malformed_referer_does_not_raise(self) -> None:
+        for referer in ["not a url", "http://[bad", "https://walmart.com/#fbclid=REF"]:
+            builder = ParamBuilder()
+            builder.process_request("walmart.com", {}, {}, referer)
+            self.assertIsNone(builder.get_fbc(), referer)
+            self.assertIsNotNone(builder.get_fbp(), referer)
+        for referer in [
+            "http://[bad?fbclid=REF",
+            "https://walmart.com/p?x=a|b{c}^d`e&fbclid=REF#frag",
+        ]:
+            builder = ParamBuilder()
+            builder.process_request("walmart.com", {}, {}, referer)
+            self.assertTrue(
+                builder.get_fbc().endswith(f".REF.{APPENDIX_NET_NEW_V1_0_1}"), referer
+            )
+
+    def test_undecodable_fbclid_is_ignored(self) -> None:
+        for query in ["fbclid=%E0%A4%A", "fbclid=%ZZ&fbclid=B"]:
+            builder = ParamBuilder()
+            builder.process_request_from_context(
+                {"HTTP_HOST": "walmart.com", "QUERY_STRING": query}
+            )
+            self.assertIsNone(builder.get_fbc(), query)
+        builder = ParamBuilder()
+        builder.process_request(
+            "walmart.com", {}, {}, "https://walmart.com/?fbclid=%E0%A4&fbclid=B"
+        )
+        self.assertIsNone(builder.get_fbc())

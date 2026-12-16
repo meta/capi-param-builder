@@ -8,8 +8,8 @@ import base64
 import random
 import re
 import time
+from collections.abc import Mapping
 from typing import Final, List, Optional, Union
-from urllib.parse import parse_qs, urlparse
 
 from .model import CookieSettings, FbcParamConfigs, PlainDataObject
 from .util import EtldPlusOneResolver, RequestContextAdaptor
@@ -24,6 +24,9 @@ IPV6_SEG_REGEX: Final[str] = "^([0-9a-fA-F]{0,4}:)+"
 FBC_COOKIE_NAME: Final[str] = "_fbc"
 FBP_COOKIE_NAME: Final[str] = "_fbp"
 FBCLID_QUERY_PARAMS: Final[str] = "fbclid"
+MAX_CLICK_ID_LENGTH: Final[int] = 500
+FB_PREFIX: Final[str] = "fb"
+DIGITS_REGEX: Final[re.Pattern[str]] = re.compile(r"\d+", re.ASCII)
 
 # Appendix constants - matches JavaScript Constants.js
 DEFAULT_FORMAT: Final[int] = 0x01
@@ -133,11 +136,22 @@ class ParamBuilder:
         if not cookies or cookie_name not in cookies:
             return None
         cookie_value = cookies.get(cookie_name)
+        if not isinstance(cookie_value, str):
+            return None
         cookie_split = cookie_value.split(".")
         # Invalid cookie
         if (
             len(cookie_split) < MIN_PAYLOAD_SPLIT_LENGTH
             or len(cookie_split) > MAX_PAYLOAD_LENGTH_WITH_LANGUAGE_TOKEN
+        ):
+            return None
+        # Invalid core structure, as in Client JS, PHP and Node:
+        # fb.<subdomain index>.<creation time>.<payload>
+        if (
+            cookie_split[0] != FB_PREFIX
+            or not DIGITS_REGEX.fullmatch(cookie_split[1])
+            or not DIGITS_REGEX.fullmatch(cookie_split[2])
+            or cookie_split[3] == ""
         ):
             return None
 
@@ -160,34 +174,58 @@ class ParamBuilder:
 
         return cookie_value
 
+    @staticmethod
+    def _first_query_value(queries: object, key: str) -> Optional[str]:
+        """
+        The first value of `key` if it is a non-empty string, as Client JS
+        reads it. Accepts mappings of lists or strings, and multi-value
+        mappings whose `get()` returns the LAST value: Django `QueryDict`,
+        Werkzeug and Starlette (`getlist`), aiohttp/multidict and WebOb
+        (`getall`).
+        """
+        if not queries:
+            return None
+        getlist = getattr(queries, "getlist", None)
+        getall = getattr(queries, "getall", None)
+        if callable(getlist):
+            value = getlist(key)
+        elif callable(getall):
+            try:
+                value = getall(key)
+            except KeyError:  # multidict raises for a missing key
+                return None
+        elif isinstance(queries, Mapping):
+            value = queries.get(key)
+        else:
+            return None
+        if isinstance(value, (list, tuple)):
+            value = value[0] if value else None
+        if isinstance(value, str) and value != "":
+            return value
+        return None
+
+    @staticmethod
+    def _parse_referer_query(referer: Optional[str]) -> dict[str, List[str]]:
+        # Same parsing as the request's own query string; no URL parser that
+        # can raise on a malformed Referer header.
+        if not isinstance(referer, str) or "?" not in referer:
+            return {}
+        query = referer.split("#", 1)[0].partition("?")[2]
+        return RequestContextAdaptor.parse_query_string(query)
+
     def _get_new_fbc_payload_from_url(
         self,
         queries: dict[str, List[str]],
         referer: Optional[str] = None,
-    ) -> str:
-        referrer_query_params = None
-        if referer is not None:
-            parsed_url = urlparse(referer)
-            referrer_query_params = parse_qs(parsed_url.query)
-        elif queries is None:
-            return None  # no new fbc payload update
-        # new fbc payload
+    ) -> Optional[str]:
+        referrer_query_params = self._parse_referer_query(referer)
         new_fbc_payload = None
         for config in self.fbc_param_configs:
-            if queries and config.query in queries.keys():  # current url
-                query_value = queries.get(config.query)
-                if isinstance(query_value, list):
-                    query_value = query_value[0]
-                new_fbc_payload = self._build_param_configs(
-                    new_fbc_payload,
-                    config.query,
-                    config.prefix,
-                    query_value,
-                )
-            elif referrer_query_params and config.query in referrer_query_params.keys():
-                query_value = referrer_query_params.get(config.query)
-                if isinstance(query_value, list):
-                    query_value = query_value[0]
+            # Page URL first, then the referer; an empty value counts as absent.
+            query_value = self._first_query_value(
+                queries, config.query
+            ) or self._first_query_value(referrer_query_params, config.query)
+            if query_value is not None:
                 new_fbc_payload = self._build_param_configs(
                     new_fbc_payload,
                     config.query,
@@ -195,6 +233,12 @@ class ParamBuilder:
                     query_value,
                 )
 
+        # Client JS ignores click IDs longer than 500 UTF-16 code units.
+        if not new_fbc_payload or (
+            len(new_fbc_payload.encode("utf-16-le", "surrogatepass")) // 2
+            > MAX_CLICK_ID_LENGTH
+        ):
+            return None
         return new_fbc_payload
 
     def _build_param_configs(

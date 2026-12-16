@@ -4,18 +4,42 @@
 # This source code is licensed under the license found in the
 # LICENSE file in the root directory of this source tree.
 
+import re
 import urllib.parse
 from typing import Any, Dict, List, Optional
 
 from ..model.plain_data_object import PlainDataObject
 
 _ASGI_HTTP_TYPES = ("http", "websocket")
+_MALFORMED_ESCAPE = re.compile(r"%(?![0-9A-Fa-f]{2})")
+
+
+def _strict_unquote_plus(raw: str) -> str:
+    """A malformed escape or invalid UTF-8 gives "", as Client JS decodeURIComponent() does."""
+    if _MALFORMED_ESCAPE.search(raw):
+        return ""
+    try:
+        return urllib.parse.unquote_plus(raw, errors="strict")
+    except UnicodeDecodeError:
+        return ""
 
 
 def _parse_query_string(query_string: str) -> Dict[str, List[str]]:
+    """
+    Like `parse_qs(keep_blank_values=True)`: every value of a repeated key is
+    kept in order. A value that does not decode becomes "" instead of being
+    decoded leniently, so it still takes its position.
+    """
     if not query_string:
         return {}
-    return urllib.parse.parse_qs(query_string, keep_blank_values=True)
+    params: Dict[str, List[str]] = {}
+    for pair in query_string.split("&"):
+        raw_key, _, raw_value = pair.partition("=")
+        key = urllib.parse.unquote_plus(raw_key)
+        if not key:
+            continue
+        params.setdefault(key, []).append(_strict_unquote_plus(raw_value))
+    return params
 
 
 def _parse_cookie_header(raw_cookie: str) -> Dict[str, str]:
@@ -39,7 +63,9 @@ def _parse_cookie_header(raw_cookie: str) -> Dict[str, str]:
             # Skip malformed pairs (no `=`) and pairs with an empty key.
             continue
         key = pair[:eq].strip()
-        if not key:
+        # First occurrence wins, as in Client JS and the browser's own ordering
+        # of same-name cookies (most specific Path, then oldest, first).
+        if not key or key in cookies:
             continue
         cookies[key] = pair[eq + 1 :].strip()
     return cookies
@@ -107,6 +133,10 @@ class RequestContextAdaptor:
     Extracts request data from ASGI scopes (FastAPI, Starlette) and
     WSGI environ-style requests (Django, Flask, raw WSGI dicts).
     """
+
+    @staticmethod
+    def parse_query_string(query_string: str) -> Dict[str, List[str]]:
+        return _parse_query_string(query_string)
 
     @staticmethod
     def extract(request_obj: Any = None) -> PlainDataObject:
