@@ -15,6 +15,14 @@ const { getNormalizedAndHashedPII } = require('./piiUtil/PIIUtil');
 const { getAppendixInfo } = require('./utils/AppendixProvider');
 const { isWellFormedPixelCookie } = require('./utils/PixelCookieUtil');
 
+function stripTrailingDots(value) {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === '.') {
+    end--;
+  }
+  return value.substring(0, end);
+}
+
 class ParamBuilder {
   constructor(input_params) {
     this.fbc_param_configs = [
@@ -24,7 +32,8 @@ class ParamBuilder {
     if (Array.isArray(input_params)) {
       this.domain_list = [];
       for (const domain of input_params) {
-        this.domain_list.push(this._extractHostFromHttpHost(domain));
+        const listed = this._extractHostFromHttpHost(domain);
+        this.domain_list.push(listed ? stripTrailingDots(listed) : listed);
       }
     } else if (typeof input_params === 'object') {
       this.etld_plus1_resolver = input_params;
@@ -141,13 +150,13 @@ class ParamBuilder {
     this.fbc = this._preprocessCookie(cookies, Constants.FBC_NAME_STRING);
     this.fbp = this._preprocessCookie(cookies, Constants.FBP_NAME_STRING);
 
-    const referer_query = this._getRefererQuery(referer);
     const new_click_id = this.fbc_param_configs.reduce((acc, param_config) => {
       const value = queries ? queries[param_config.query] : undefined;
+      const referer_value = this._getRefererParam(referer, param_config.query);
       if (this._isValidClickId(value)) {
         acc = this._buildParamConfigs(acc, param_config.query, param_config.prefix, value);
-      } else if (referer_query && this._isValidClickId(referer_query[param_config.query])) {
-        acc = this._buildParamConfigs(acc, param_config.query, param_config.prefix, referer_query[param_config.query]);
+      } else if (this._isValidClickId(referer_value)) {
+        acc = this._buildParamConfigs(acc, param_config.query, param_config.prefix, referer_value);
       }
       return acc;
     }, '');
@@ -261,24 +270,27 @@ class ParamBuilder {
     return getNormalizedAndHashedPII(piiValue, dataType);
   }
 
-  // Same parsing as the request URL (first occurrence wins, strict
-  // decoding), and no URL constructor that throws on a malformed Referer.
-  _getRefererQuery(referer_url) {
+  // Read the way Client JS reads it, so a hash route
+  // (`https://x.com/#/p?fbclid=X`) and `?a=1?fbclid=X` count too; no URL
+  // constructor that throws on a malformed Referer.
+  _getRefererParam(referer_url, name) {
     if (typeof referer_url !== 'string' || referer_url === '') {
-      return null;
+      return undefined;
     }
-    return RequestContextAdaptor.parseQueryString(referer_url);
+    return RequestContextAdaptor.firstUrlParam(referer_url, name)[name];
   }
   _computeETLDPlus1ForHost(host) {
     if (this.etld_plus_1 === null || this.host !== host) {
       // in case a new host is passed in for the same request
       this.host = host;
-      const hostname = this._extractHostFromHttpHost(host);
+      let hostname = this._extractHostFromHttpHost(host);
       if (!hostname) {
         this.etld_plus_1 = null;
         this.sub_domain_index = 0;
         return;
       }
+      // `example.co.uk.` is the same site as `example.co.uk`.
+      hostname = stripTrailingDots(hostname);
       if (this._isIPAddress(hostname)) {
         this.etld_plus_1 = this._maybeBracketIPv6(hostname);
         this.sub_domain_index = 0;
@@ -304,10 +316,23 @@ class ParamBuilder {
     } catch (error) {
       console.error("Error - resolve etld+1 from paramBuilder." + error);
     }
+    // Backup plan: one level down, unless that is a listed public suffix
+    // such as co.uk, which browsers refuse as a cookie domain.
     if (hostname && hostname.split(".").length > 2) {
-      return hostname.substring(hostname.indexOf(".") + 1);
+      const parent = hostname.substring(hostname.indexOf(".") + 1);
+      if (!this._isListedPublicSuffix(parent)) {
+        return parent;
+      }
     }
     return hostname;
+  }
+
+  _isListedPublicSuffix(domain) {
+    const labels = domain.toLowerCase().split('.');
+    const suffixes = Constants.CCTLD_SECOND_LEVEL_PUBLIC_SUFFIXES;
+    return labels.length === 2 &&
+      Object.prototype.hasOwnProperty.call(suffixes, labels[1]) &&
+      suffixes[labels[1]].includes(labels[0]);
   }
 
   _extractHostFromHttpHost(value) {

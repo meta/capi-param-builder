@@ -314,7 +314,7 @@ describe('ParamBuilder base unit test', () => {
     expect(builder.getFbc()).toEqual(existing);
   });
 
-  test.each(['not a url', 'http://[bad', 'https://walmart.com/#fbclid=REF', '?fbclid=%E0%A4'])(
+  test.each(['not a url', 'http://[bad', '?fbclid=%E0%A4'])(
     'a malformed referer %s does not throw',
     (referer) => {
       const builder = new ParamBuilder();
@@ -328,6 +328,7 @@ describe('ParamBuilder base unit test', () => {
     'https://exa mple.com/?fbclid=REF',
     'https://walmart.com/p?x=a|b{c}^d`e&fbclid=REF#frag',
     'https://walmart.com/?fbclid=REF&fbclid=OTHER',
+    'https://walmart.com/#fbclid=REF',
   ])('reads the first referer fbclid from %s', (referer) => {
     const builder = new ParamBuilder();
     builder.processRequest('walmart.com', {}, {}, referer);

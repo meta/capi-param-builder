@@ -955,3 +955,49 @@ describe('ParamBuilder.processRequestFromContext', () => {
     });
   });
 });
+
+describe('Headers held as arrays', () => {
+  // A hand-built or third-party request object can hold a header as an
+  // array of its values.
+  test('uses the first Referer, Host and X-Forwarded-For value', () => {
+    const builder = new ParamBuilder(['example.com']);
+    builder.processRequestFromContext({
+      headers: {
+        host: ['shop.example.com', 'other.test'],
+        referer: ['https://r.com/?fbclid=REF', 'https://x.com/?fbclid=X'],
+        'x-forwarded-for': ['203.0.113.7', '198.51.100.1'],
+      },
+      url: '/p',
+    });
+    expect(builder.getFbc()).toMatch(/^fb\.1\.\d+\.REF\./);
+    expect(builder.getReferrerUrl()).toMatch(/^https:\/\/r\.com\/\?fbclid=REF\./);
+    expect(builder.getEventSourceUrl()).toMatch(/^http:\/\/shop\.example\.com\/p\./);
+    expect(builder.getClientIpAddress()).toMatch(/^203\.0\.113\.7\./);
+    expect(builder.getCookiesToSet()[0].domain).toBe('example.com');
+  });
+
+  test('reads every value of a Cookie header held as an array', () => {
+    const builder = new ParamBuilder(['example.com']);
+    const fbp = 'fb.1.1700000000000.123456789.AQQCAQAA';
+    builder.processRequestFromContext({
+      headers: {
+        host: 'shop.example.com',
+        cookie: ['a=1', `_fbp=${fbp}; _fbc=fb.1.1700000000000.CLICK.AQQCAQAA`],
+      },
+      url: '/p',
+    });
+    expect(builder.getFbp()).toBe(fbp);
+    expect(builder.getFbc()).toBe('fb.1.1700000000000.CLICK.AQQCAQAA');
+    expect(builder.getCookiesToSet()).toEqual([]);
+  });
+
+  test('ignores an array whose first value is not a string', () => {
+    const builder = new ParamBuilder(['example.com']);
+    builder.processRequestFromContext({
+      headers: {host: 'shop.example.com', referer: [null, 'https://r.com/?fbclid=REF']},
+      url: '/p',
+    });
+    expect(builder.getFbc()).toBeNull();
+    expect(builder.getReferrerUrl()).toBeNull();
+  });
+});

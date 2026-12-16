@@ -172,7 +172,7 @@ export declare class ParamBuilder {
   private _validateAppendix(appendix_value: string): boolean;
   private _updateCookieWithLanguageToken(cookie_value: string, cookie_name: string): string;
   private _isValidClickId(value: unknown): boolean;
-  private _getRefererQuery(referer_url: string | null): Record<string, string> | null;
+  private _getRefererParam(referer_url: string | null, name: string): string | undefined;
   private _computeETLDPlus1ForHost(host: string): void;
   private _getEtldPlus1(hostname: string): string;
   private _extractHostFromHttpHost(value: string): string | null;

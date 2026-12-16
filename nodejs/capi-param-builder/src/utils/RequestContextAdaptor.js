@@ -32,6 +32,24 @@ function decodeOrRaw(value) {
 
 const FBP_NAME = '_fbp';
 
+// A hand-built or third-party request object can hold a header as an array
+// of its values. Use the first one, as the PHP SDK does for Swoole.
+function firstHeaderValue(value) {
+  if (!Array.isArray(value)) {
+    return value;
+  }
+  return typeof value[0] === 'string' ? value[0] : undefined;
+}
+
+// The Cookie header can arrive as an array too (HTTP/2 may split it): every
+// value counts, so join them as one header.
+function joinCookieHeader(value) {
+  if (!Array.isArray(value)) {
+    return value;
+  }
+  return value.filter((v) => typeof v === 'string').join('; ');
+}
+
 function strToMap(str, delimiter) {
   const acc = {};
   for (const pair of str.split(delimiter)) {
@@ -99,6 +117,56 @@ function parseQueryString(path) {
 }
 
 /**
+ * The first `name` parameter Client JS would read from a full URL, as
+ * `{[name]: value}`, or `{}`: a parameter starts after any `?`, `#` or `&`, so
+ * a hash route (`#/p?fbclid=X`) and `?a=1?fbclid=X` count. A key runs to `=`,
+ * `&`, `#` or the end; one that runs into a `?` holds that `?`. Keys and
+ * values decode as in parseQueryString. Linear in the URL length.
+ * @param {string} url - A full URL, such as a Referer header
+ * @param {string} name - The parameter name, in ASCII
+ * @returns {Object.<string, string>}
+ */
+const NON_ASCII_OR_MALFORMED_ESCAPE = /%(?![0-7][0-9A-Fa-f])/;
+
+function firstUrlParam(url, name) {
+  const keyPattern = /[?#&]([^?#&=]*)(=?)/g;
+  let match;
+  while ((match = keyPattern.exec(url)) !== null) {
+    const end = keyPattern.lastIndex;
+    const hasValue = match[2] === '=';
+    if (!hasValue && url[end] === '?') {
+      continue;
+    }
+    // Skip, without decoding (which throws on a malformed escape), a key that
+    // cannot decode to the ASCII `name`: one shorter than it, longer than
+    // three times it, or holding a malformed or non-ASCII `%` escape.
+    if (
+      match[1].length < name.length ||
+      match[1].length > 3 * name.length ||
+      NON_ASCII_OR_MALFORMED_ESCAPE.test(match[1])
+    ) {
+      continue;
+    }
+    const key = parseQueryString(`?${match[1]}`);
+    if (!Object.prototype.hasOwnProperty.call(key, name)) {
+      continue;
+    }
+    if (!hasValue) {
+      return key;
+    }
+    let stop = url.length;
+    for (const c of ['&', '#']) {
+      const i = url.indexOf(c, end);
+      if (i >= 0 && i < stop) {
+        stop = i;
+      }
+    }
+    return parseQueryString(`?${match[1]}=${url.substring(end, stop)}`);
+  }
+  return {};
+}
+
+/**
  * Universal Request Context Adaptor for Node.js
  * Extracts request data from various Node.js HTTP request objects.
  */
@@ -138,14 +206,16 @@ class RequestContextAdaptor {
       // 2. Drill down to native request safely (Unwraps Wrappers)
       const request = req.req || req.raw || req;
       const headers = request.headers || {};
+      const header = (name) => firstHeaderValue(headers[name]);
+      const cookie_header = joinCookieHeader(headers['cookie']);
 
       // Host. HTTP/2 requests may only provide `:authority` (Node's http2
       // server does not synthesize a `host` header), so fall back to it.
-      host = headers['host'] || headers[':authority'] || '';
+      host = header('host') || header(':authority') || '';
 
       // Referer & XFF
-      referer = headers['referer'] || headers['referrer'] || null;
-      x_forwarded_for = headers['x-forwarded-for'] || null;
+      referer = header('referer') || header('referrer') || null;
+      x_forwarded_for = header('x-forwarded-for') || null;
 
       // Remote Address (Socket check)
       if (request.socket && request.socket.remoteAddress) {
@@ -175,14 +245,14 @@ class RequestContextAdaptor {
         cookies = req.cookies;
         // `req.cookies` keeps one value per name. If its `_fbp` is malformed,
         // a well-formed one may follow it in the raw header.
-        if (headers['cookie'] && !isWellFormedPixelCookie(cookies[FBP_NAME])) {
-          const fbp = strToMap(headers['cookie'], ';')[FBP_NAME];
+        if (cookie_header && !isWellFormedPixelCookie(cookies[FBP_NAME])) {
+          const fbp = strToMap(cookie_header, ';')[FBP_NAME];
           if (isWellFormedPixelCookie(fbp)) {
             cookies = { ...cookies, [FBP_NAME]: fbp };
           }
         }
-      } else if (headers['cookie']) {
-        cookies = strToMap(headers['cookie'], ';');
+      } else if (cookie_header) {
+        cookies = strToMap(cookie_header, ';');
       }
 
       // Scheme
@@ -214,5 +284,6 @@ class RequestContextAdaptor {
 }
 
 RequestContextAdaptor.parseQueryString = parseQueryString;
+RequestContextAdaptor.firstUrlParam = firstUrlParam;
 
 module.exports = RequestContextAdaptor;

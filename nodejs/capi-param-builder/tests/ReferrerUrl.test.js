@@ -379,4 +379,40 @@ describe('ParamBuilder.getReferrerUrl', () => {
       expect(builder.getReferrerUrl()).toBe(referer + NO_CHANGE_SUFFIX);
     });
   });
+
+  // Client JS takes the first `fbclid` after any `?`, `#` or `&`.
+  describe('Referer click ID is read as Client JS reads it', () => {
+    test.each([
+      ['https://x.com/?a=1?fbclid=Q', 'Q'],
+      ['https://x.com/#/p?fbclid=HASH', 'HASH'],
+      ['https://x.com/?a=1#/p?fbclid=HASH', 'HASH'],
+      ['https://x.com/?a=1#fbclid=HASH', 'HASH'],
+      ['https://x.com/?fbclid=Q#/p?fbclid=HASH', 'Q'],
+      ['https://x.com/#/p?fbclid=', null],
+      ['https://x.com/?fbclid=#/p?fbclid=HASH', null],
+      ['https://x.com/?fbclidx=1#fbclid=HASH', 'HASH'],
+      ['https://x.com/#/p?xfbclid=HASH', null],
+      ['https://x.com:bad/?fbclid=Q', 'Q'],
+    ])('%s gives %s', (referer, clickId) => {
+      const builder = new ParamBuilder();
+      builder.processRequest('x.com', {}, {}, referer);
+      if (clickId === null) {
+        expect(builder.getFbc()).toBeNull();
+      } else {
+        expect(builder.getFbc()).toBe(`fb.1.${DUMMY_TIMESTAMP}.${clickId}${NET_NEW_SUFFIX}`);
+      }
+    });
+
+    test.each([
+      'https://x.com/' + '?'.repeat(65536) + 'fbclid=Q',
+      'https://x.com/' + '?='.repeat(32768) + '&fbclid=Q',
+      'https://x.com/' + '&%'.repeat(32768) + '&fbclid=Q',
+    ])('a 64 KB Referer is read in linear time', (referer) => {
+      const builder = new ParamBuilder();
+      const start = process.hrtime.bigint();
+      builder.processRequest('x.com', {}, {}, referer);
+      expect(Number(process.hrtime.bigint() - start) / 1e9).toBeLessThan(1);
+      expect(builder.getFbc()).toBe(`fb.1.${DUMMY_TIMESTAMP}.Q${NET_NEW_SUFFIX}`);
+    });
+  });
 });
