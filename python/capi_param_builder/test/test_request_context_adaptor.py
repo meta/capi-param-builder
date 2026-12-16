@@ -784,6 +784,22 @@ class TestRequestContextAdaptorWSGIRequestUri(unittest.TestCase):
         result = RequestContextAdaptor.extract(environ)
         self.assertEqual(result.request_uri, "/app")
 
+    def test_request_uri_fallback_reencodes_decoded_path(self):
+        # gunicorn sets no REQUEST_URI; PATH_INFO holds the decoded bytes as
+        # latin-1 (PEP 3333) for /shop/p/caf%C3%A9/a%3Fb%20c?x=1
+        environ = {
+            "SCRIPT_NAME": "/shop",
+            "PATH_INFO": "/p/caf\xc3\xa9/a?b c",
+            "QUERY_STRING": "x=1",
+        }
+        result = RequestContextAdaptor.extract(environ)
+        self.assertEqual(result.request_uri, "/shop/p/caf%C3%A9/a%3Fb%20c?x=1")
+
+    def test_request_uri_fallback_keeps_unencoded_path_characters(self):
+        path = "/a-b_c.d~e/!$&'()*+,;=:@[]^|"
+        result = RequestContextAdaptor.extract({"PATH_INFO": path})
+        self.assertEqual(result.request_uri, path)
+
     def test_request_uri_path_info_ignores_empty_query_string(self):
         environ = {"PATH_INFO": "/page", "QUERY_STRING": ""}
         result = RequestContextAdaptor.extract(environ)

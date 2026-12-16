@@ -78,6 +78,25 @@ def _parse_query_string(query_string: str) -> Dict[str, List[str]]:
     return params
 
 
+# Characters a browser leaves unencoded in a URL path (the WHATWG path
+# percent-encode set's complement in printable ASCII), besides quote()'s
+# always-safe letters, digits and "_.-~".
+_PATH_SAFE = "/!$&'()*+,;=:@[]^|"
+
+
+def _wsgi_path_to_uri(path: str) -> str:
+    """
+    PEP 3333 gives SCRIPT_NAME and PATH_INFO percent-decoded, their bytes read
+    as latin-1. Encode them again so UTF-8 characters, spaces and an encoded
+    '?' or '#' survive in the rebuilt URL.
+    """
+    try:
+        raw = path.encode("latin-1")
+    except UnicodeEncodeError:
+        raw = path.encode("utf-8")
+    return urllib.parse.quote(raw, safe=_PATH_SAFE)
+
+
 def _parse_cookie_header(raw_cookie: str) -> Dict[str, str]:
     """
     Manual cookie parse with per-pair isolation.
@@ -312,7 +331,7 @@ class RequestContextAdaptor:
                     # Full external path = SCRIPT_NAME (mount prefix) + PATH_INFO.
                     script_name = environ.get("SCRIPT_NAME", "")
                     path_info = environ.get("PATH_INFO", "")
-                    full_path = script_name + path_info
+                    full_path = _wsgi_path_to_uri(script_name + path_info)
                     qs_val = environ.get("QUERY_STRING", "") or ""
                     if not full_path and qs_val:
                         full_path = "/"
