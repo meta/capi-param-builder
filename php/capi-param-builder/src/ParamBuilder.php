@@ -451,12 +451,28 @@ final class ParamBuilder
             }
         }
 
-        // Backup plan, return host itself if nothing input.
+        // Backup plan: one level down, unless that is a listed public suffix
+        // such as co.uk, which browsers refuse as a cookie domain.
         $slice = explode(".", $host);
         if (count($slice) > 2) {
-            return substr($host, strpos($host, '.') + 1);
+            $parent = substr($host, strpos($host, '.') + 1);
+            if (!self::isListedPublicSuffix($parent)) {
+                return $parent;
+            }
         }
         return $host;
+    }
+
+    private static function isListedPublicSuffix($domain)
+    {
+        $labels = explode('.', $domain);
+        return count($labels) === 2
+            && isset(CCTLD_SECOND_LEVEL_PUBLIC_SUFFIXES[$labels[1]])
+            && in_array(
+                $labels[0],
+                CCTLD_SECOND_LEVEL_PUBLIC_SUFFIXES[$labels[1]],
+                true
+            );
     }
 
     // extract real host from HTTP 'Host' header, it may contain :port section

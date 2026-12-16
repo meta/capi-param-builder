@@ -779,6 +779,41 @@ final class ParamBuilderTest extends TestCase
         $this->assertEquals('balabla.123test.com', $cookie->domain);
     }
 
+    public function testFallbackDomainSkipsListedPublicSuffixes()
+    {
+        foreach (array(
+            'example.co.uk' => 'example.co.uk',
+            'example.com.au' => 'example.com.au',
+            'shop.co.jp' => 'shop.co.jp',
+            'www.example.co.uk' => 'example.co.uk',
+            'www.example.com' => 'example.com',
+            'shop.example.de' => 'example.de',
+            'www.web.de' => 'web.de',
+            'mail.web.de' => 'web.de',
+            'www.info.de' => 'info.de',
+            'shop.go.de' => 'go.de',
+            'www.nic.io' => 'nic.io',
+            'app.web.io' => 'web.io',
+        ) as $host => $expected_domain) {
+            $builder = new ParamBuilder();
+            $cookies_to_set = $builder->processRequest(
+                $host,
+                array('fbclid' => 'test123'),
+                array(),
+                null
+            );
+            $this->assertEquals(2, count($cookies_to_set), $host);
+            foreach ($cookies_to_set as $cookie) {
+                $this->assertEquals($expected_domain, $cookie->domain, $host);
+            }
+            $this->assertStringStartsWith(
+                'fb.' . substr_count($expected_domain, '.') . '.',
+                $builder->getFbp(),
+                $host
+            );
+        }
+    }
+
 
     // Issue #45: inputs Client JS rejects must not produce a server FBC.
 

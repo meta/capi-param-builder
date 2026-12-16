@@ -107,7 +107,11 @@ ETLDPlus1Resolver. Example: ETLDPlus1ResolverForTest.php under ./examples/local.
 
 Option 3: Not recommended. We'll do a simple check to return one level down
 subdomain. Eg. your input is test.example.demo.com, we'll return
-example.demo.com. This option may be less accurate.
+example.demo.com. When one level down is a listed country-code second-level
+suffix (for example, `example.co.uk` would become `co.uk`), the host itself is
+returned instead. Any other host still gets one level down, which can itself be
+a public suffix (for example, `myblog.github.io` returns `github.io`), so pass a
+domain list (Option 1) instead. This option may be less accurate.
 
 ```
  $param_builder = new FacebookAds\ParamBuilder();
