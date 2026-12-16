@@ -1151,4 +1151,91 @@ final class ParamBuilderTest extends TestCase
             $this->assertNull($builder->getFbc(), $appendix);
         }
     }
+
+    // Arrays passed straight to processRequest count by their first value.
+    public function testProcessRequestWithArrayHeaders()
+    {
+        $builder = new ParamBuilder();
+        $builder->processRequest(
+            ['shop.example.com', 'other.test'],
+            [],
+            [],
+            ['https://r.com/?fbclid=REF', 'https://x.com/?fbclid=X'],
+            ['203.0.113.9, 10.0.0.1', '198.51.100.1']
+        );
+        $this->assertSame(
+            1,
+            preg_match('/^fb\.1\.\d+\.REF\./', $builder->getFbc())
+        );
+        $this->assertStringStartsWith(
+            'https://r.com/?fbclid=REF.',
+            $builder->getReferrerUrl()
+        );
+        $this->assertStringStartsWith(
+            '203.0.113.9.',
+            $builder->getClientIpAddress()
+        );
+        $this->assertSame(
+            'example.com',
+            $builder->getCookiesToSet()[0]->domain
+        );
+
+        $builder = new ParamBuilder();
+        $builder->processRequest([null], [], [], [['x']], [5]);
+        $this->assertNull($builder->getReferrerUrl());
+        $this->assertNull($builder->getFbc());
+    }
+
+    // Client JS takes the first `fbclid` after any `?`, `#` or `&`.
+    public function testRefererClickIdIsReadAsClientJsReadsIt()
+    {
+        $cases = [
+            ['https://x.com/#/p?fbclid=HASH', 'HASH'],
+            ['https://x.com/?a=1#/p?fbclid=HASH', 'HASH'],
+            ['https://x.com/?a=1#fbclid=HASH', 'HASH'],
+            ['https://x.com/?fbclid=Q#/p?fbclid=HASH', 'Q'],
+            ['https://x.com/?a=1?fbclid=Q', 'Q'],
+            ['https://x.com/#/p?fbclid=', null],
+            ['https://x.com/?fbclid=#/p?fbclid=HASH', null],
+            ['https://x.com/?fbclidx=1#fbclid=HASH', 'HASH'],
+            ['https://x.com/#/p?xfbclid=HASH', null],
+            ['https://x.com:bad/?fbclid=Q', 'Q'],
+        ];
+        foreach ($cases as [$referer, $click_id]) {
+            $builder = new ParamBuilder();
+            $builder->processRequest('x.com', [], [], $referer);
+            if ($click_id === null) {
+                $this->assertNull($builder->getFbc(), $referer);
+            } else {
+                $this->assertStringEndsWith(
+                    ".$click_id.".$this->appendix_net_new,
+                    (string) $builder->getFbc(),
+                    $referer
+                );
+            }
+        }
+    }
+
+    public function testLongRefererIsReadInLinearTime()
+    {
+        $referers = [
+            'https://x.com/' . str_repeat('?', 65536) . 'fbclid=Q',
+            'https://x.com/' . str_repeat('?=', 32768) . '&fbclid=Q',
+        ];
+        foreach ($referers as $referer) {
+            $memory = memory_get_usage();
+            $start = microtime(true);
+            $builder = new ParamBuilder();
+            $builder->processRequest('x.com', [], [], $referer);
+            $this->assertLessThan(1.0, microtime(true) - $start);
+            $this->assertLessThan(
+                8 * 1024 * 1024,
+                memory_get_peak_usage() - $memory
+            );
+            $this->assertStringEndsWith(
+                '.Q.'.$this->appendix_net_new,
+                $builder->getFbc()
+            );
+        }
+    }
 }

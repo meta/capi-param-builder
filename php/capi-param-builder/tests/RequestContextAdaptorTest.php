@@ -1898,4 +1898,30 @@ final class RequestContextAdaptorTest extends TestCase
             $builder->getClientIpAddress()
         );
     }
+
+    // HTTP/2 can split the Cookie header; Swoole then passes an array.
+    public function testCookieHeaderGivenAsArrayKeepsEveryCookie(): void
+    {
+        $fbp = 'fb.1.1700000000000.123456789.AQQCAQAA';
+        $fbc = 'fb.1.1700000000000.CLICK.AQQCAQAA';
+        $server = ['HTTP_HOST' => 'shop.example.com',
+            'HTTP_COOKIE' => ["_fbp=$fbp", "_fbc=$fbc; a=1", ['x']]];
+        $result = RequestContextAdaptor::extract($server);
+        $this->assertSame(
+            ['_fbp' => $fbp, '_fbc' => $fbc, 'a' => '1'],
+            $result->cookies
+        );
+        $builder = new ParamBuilder(['example.com']);
+        $this->assertSame([], $builder->processRequestFromContext($server));
+        $this->assertSame($fbp, $builder->getFbp());
+        $this->assertSame($fbc, $builder->getFbc());
+    }
+
+    public function testQueryStringGivenAsArrayUsesTheFirstValue(): void
+    {
+        $result = RequestContextAdaptor::extract(
+            ['QUERY_STRING' => ['fbclid=A&x=1', 'fbclid=B']]
+        );
+        $this->assertSame(['fbclid' => 'A', 'x' => '1'], $result->query_params);
+    }
 }

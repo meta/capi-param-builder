@@ -93,11 +93,22 @@ class RequestContextAdaptor
                 'REMOTE_ADDR',
                 'REQUEST_URI',
             ];
+            $names[] = 'QUERY_STRING';
             foreach ($names as $name) {
                 if (isset($server[$name]) && is_array($server[$name])) {
                     $first = reset($server[$name]);
                     $server[$name] = is_string($first) ? $first : null;
                 }
+            }
+            // Every value of a Cookie header counts (HTTP/2 may split it).
+            if (
+                isset($server['HTTP_COOKIE'])
+                && is_array($server['HTTP_COOKIE'])
+            ) {
+                $server['HTTP_COOKIE'] = implode(
+                    '; ',
+                    array_filter($server['HTTP_COOKIE'], 'is_string')
+                );
             }
 
             if ($server) {

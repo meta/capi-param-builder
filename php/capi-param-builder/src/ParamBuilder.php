@@ -159,24 +159,9 @@ final class ParamBuilder
     private function getNewFbcPayloadFromQuery($queries, $referer = null)
     {
         $param_value = '';
-        // Get referer queries
-        $referer_queries = '';
-
-        $referer_component = null;
-        if (!empty($referer)) {
-            $parsed_url = parse_url($referer);
-
-            if (!empty($parsed_url['query'])) {
-                $referer_component = $parsed_url['query'];
-            }
-        }
-
-        if (!empty($referer_component)) {
-            $referer_queries =
-                RequestContextAdaptor::parseQueryString($referer_component);
-        }
-
         foreach ($this->fbc_param_configs as $param_config) {
+            $referer_queries =
+                self::firstUrlParam($referer, $param_config->query);
             if (self::isValidClickId($queries, $param_config->query)) {
                 $param_value = ParamBuilder::buildParamConfigs(
                     $param_value,
@@ -204,6 +189,7 @@ final class ParamBuilder
     // unlike mbstring.
     private static function toValidUtf8($value)
     {
+        $value = self::firstValue($value);
         if (!is_string($value) || preg_match('//u', $value) === 1) {
             return $value;
         }
@@ -217,6 +203,53 @@ final class ParamBuilder
             },
             $value
         );
+    }
+
+    // The first `$name` parameter Client JS would read from a full URL, as
+    // [$name => value], or []: a parameter starts after any `?`, `#` or `&`,
+    // so a hash route (`#/p?fbclid=X`) and `?a=1?fbclid=X` count. A key runs
+    // to `=`, `&`, `#` or the end; one that runs into a `?` holds that `?`.
+    // Keys and values decode as in parseQueryString. Linear in the length.
+    private static function firstUrlParam($url, $name)
+    {
+        if (!is_string($url) || $url === '') {
+            return [];
+        }
+        $offset = 0;
+        while (
+            preg_match(
+                '/[?#&]([^?#&=]*)(=?)/',
+                $url,
+                $match,
+                PREG_OFFSET_CAPTURE,
+                $offset
+            ) === 1
+        ) {
+            $key = $match[1][0];
+            $has_value = $match[2][0] === '=';
+            $offset = $match[2][1] + strlen($match[2][0]);
+            if (!$has_value && substr($url, $offset, 1) === '?') {
+                continue;
+            }
+            if (urldecode($key) !== $name) {
+                continue;
+            }
+            $value = $has_value
+                ? substr($url, $offset, strcspn($url, '&#', $offset))
+                : '';
+            return RequestContextAdaptor::parseQueryString("$key=$value");
+        }
+        return [];
+    }
+
+    // A header passed as an array of its values counts by its first value.
+    private static function firstValue($value)
+    {
+        if (!is_array($value)) {
+            return $value;
+        }
+        $first = reset($value);
+        return is_string($first) ? $first : null;
     }
 
     // The Meta Pixel and Client JS take a click ID only if it matches this
@@ -268,6 +301,7 @@ final class ParamBuilder
 
         $host = self::toValidUtf8($host);
         $referer = self::toValidUtf8($referer);
+        $x_forwarded_for = self::firstValue($x_forwarded_for);
         $this->referrer_url = $referer;
         if (is_string($this->referrer_url) && $this->referrer_url !== '') {
             $this->referrer_url .= '.' . $this->appendix_no_change;

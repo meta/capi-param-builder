@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- A Cookie header that Swoole passes as an array (HTTP/2 can split it) is read in full: its values are joined with `; `. Before, every cookie was dropped and a new `_fbp` was minted on each request. A `QUERY_STRING` passed as an array uses its first value.
+- `processRequest` called with an array Host, Referer or X-Forwarded-For uses its first value, or `null` when that is not a string, instead of throwing a `TypeError`.
+- The referer's `fbclid` is read the way Client JS reads it: the first `fbclid` after any `?`, `#` or `&`. A hash-route Referer (`https://x.com/#/p?fbclid=X`) now gives the click ID, and a Referer that `parse_url()` rejects no longer loses it.
+
 ## v1.3.3
 
 - DOB normalization drops impossible calendar dates (for example `02-31-1999` or `02-29-2023`) instead of normalizing them; the day must exist in the given month and year.
