@@ -456,6 +456,42 @@ class TestRequestContextAdaptorMetaCookies < Minitest::Test
   end
 end
 
+class TestRequestContextAdaptorQueryParsing < Minitest::Test
+  FBP = 'fb.1.1700000000000.1111111111'
+
+  # Ruby 4.0 removed `CGI.parse`; older Rubies hide it here to check the same.
+  def without_cgi_parse
+    original = CGI.method(:parse) if defined?(CGI) && CGI.respond_to?(:parse)
+    CGI.singleton_class.send(:remove_method, :parse) if original
+    yield
+  ensure
+    CGI.define_singleton_method(:parse, original) if original
+  end
+
+  def test_query_string_keeps_cookies_without_cgi_parse
+    without_cgi_parse do
+      result = RequestContextAdaptor.extract(
+        'QUERY_STRING' => 'src=pb', 'HTTP_COOKIE' => "_fbp=#{FBP}"
+      )
+      assert_equal({ 'src' => ['pb'] }, result.query_params)
+      assert_equal(FBP, result.cookies['_fbp'])
+    end
+  end
+
+  def test_referer_fbclid_is_read_without_cgi_parse
+    without_cgi_parse do
+      builder = ParamBuilder.new(['example.com'])
+      builder.process_request_from_context(
+        'HTTP_HOST' => 'shop.example.com',
+        'HTTP_REFERER' => 'https://shop.example.com/p?fbclid=IwAR_ref&utm_source=fb',
+        'HTTP_COOKIE' => "_fbp=#{FBP}"
+      )
+      assert(builder.get_fbp.start_with?("#{FBP}."))
+      assert_match(/\Afb\.1\.\d+\.IwAR_ref\./, builder.get_fbc)
+    end
+  end
+end
+
 class TestRequestContextAdaptorErrorRecovery < Minitest::Test
   def test_consistent_results_on_repeated_calls
     env = {
