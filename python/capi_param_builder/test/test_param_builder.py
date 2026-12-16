@@ -389,12 +389,27 @@ class TestParamBuilder(unittest.TestCase):
                 self.assertTrue(
                     (cookie.value).endswith(f".test123.{APPENDIX_NET_NEW_V1_0_1}")
                 )
-                self.assertEqual("[192.168.0.1]", cookie.domain)
+                self.assertEqual("192.168.0.1", cookie.domain)
             else:
                 self.assertEqual("_fbp", cookie.name)
                 self.assertTrue((cookie.value).endswith(f".{APPENDIX_NET_NEW_V1_0_1}"))
         self.assertEqual(res, builder.get_cookies_to_set())
         pass
+
+    def test_ip_host_cookie_domain_brackets_only_ipv6(self) -> None:
+        cases = [
+            ("127.0.0.1", "127.0.0.1"),
+            ("127.0.0.1:8080", "127.0.0.1"),
+            ("http://10.0.0.2:3000", "10.0.0.2"),
+            ("[::1]", "[::1]"),
+            ("[::1]:8080", "[::1]"),
+            ("https://[2001:db8::1]:443", "[2001:db8::1]"),
+        ]
+        for host, expected in cases:
+            with self.subTest(host=host):
+                builder = ParamBuilder()
+                res = builder.process_request(host, {"fbclid": "test123"}, {})
+                self.assertEqual({expected}, {cookie.domain for cookie in res})
 
     def test_process_request_localhost(self) -> None:
         builder = ParamBuilder()

@@ -23,6 +23,7 @@ All notable changes to this project will be documented in this file.
 - An `fbclid` holding a raw invalid UTF-8 byte in an ASGI `query_string` (`b"fbclid=a\xffb"`) is ignored, as in WSGI. Before, the byte was dropped and the click ID `ab` was used.
 - Without a domain list or resolver, a host directly under a listed country-code second-level suffix now resolves to the host itself: `example.co.uk` and `example.com.au` get the cookie domain `example.co.uk` / `example.com.au` instead of `co.uk` / `com.au`, which browsers reject. The suffix table is the PHP SDK's.
 - A Host with a trailing dot (`example.co.uk.`) is read without it, as the PHP SDK reads it, and so is a domain list entry. Before, `example.co.uk.` got the cookie domain `co.uk.`, which browsers reject, so a new `_fbp` was minted on every request.
+- An IPv4 Host (`127.0.0.1:8080`) gets the cookie domain `127.0.0.1`, as in the other SDKs. Before, it got `[127.0.0.1]`, which browsers reject, so a new `_fbp` was minted on every request. IPv6 hosts are still bracketed once (`[::1]`).
 
 ## v1.3.2
 

@@ -594,6 +594,6 @@ class ParamBuilder:
         return is_ipv6
 
     def _maybe_bracket_ipv6(self, host: str) -> str:
-        if host.rfind(":"):
+        if ":" in host:
             return "[" + host + "]"
         return host
