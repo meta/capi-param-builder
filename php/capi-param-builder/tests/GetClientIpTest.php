@@ -770,6 +770,30 @@ final class GetClientIpTest extends TestCase
         $this->assertEquals(self::IPV4_PUBLIC . '.' . LANGUAGE_TOKEN, $fbi);
     }
 */
+    public function testIPv4MappedRequestAddressIsReadAsIPv4()
+    {
+        $cases = [
+            // [x_forwarded_for, remote_address, expected client IP]
+            [null, '::ffff:203.0.113.8', '203.0.113.8.' . $this->appendix_no_change],
+            [null, '::FFFF:8.8.8.8', '8.8.8.8.' . $this->appendix_no_change],
+            ['::ffff:8.8.8.8, 10.0.0.1', '10.0.0.2', '8.8.8.8.' . $this->appendix_no_change],
+            [null, '::ffff:10.0.0.1', null],
+            [null, '::ffff:999.1.1.1', null],
+        ];
+        foreach ($cases as [$x_forwarded_for, $remote_address, $expected]) {
+            $builder = new ParamBuilder(['example.com']);
+            $builder->processRequest(
+                'shop.example.com',
+                [],
+                [],
+                null,
+                $x_forwarded_for,
+                $remote_address
+            );
+            $this->assertSame($expected, $builder->getClientIpAddress(), $remote_address);
+        }
+    }
+
     public function testBoundaryConditions()
     {
         // Test with very long IP strings (should be invalid)

@@ -652,12 +652,27 @@ final class ParamBuilder
 
             // X-Forwarded-For can contain multiple IPs, take the first one
             $ips = explode(',', $x_forwarded_for);
-            $ip = trim($ips[0]);
+            $ip = self::unmapIPv4(trim($ips[0]));
             if (ParamBuilder::isPublicIP($ip)) {
                 return $ip;
             }
         }
-        return $remote_address ?? null;
+        return self::unmapIPv4($remote_address ?? null);
+    }
+
+    // A dual-stack socket reports an IPv4 client as "::ffff:a.b.c.d" (php -S
+    // on [::], nginx with ipv6only=off). filter_var() counts ::ffff:0:0/96 as
+    // reserved, so read it as the IPv4 address it carries.
+    private static function unmapIPv4($ip)
+    {
+        if (
+            is_string($ip)
+            && preg_match('/^::ffff:([0-9.]+)$/iD', $ip, $matches)
+            && ParamBuilder::isIPv4($matches[1])
+        ) {
+            return $matches[1];
+        }
+        return $ip;
     }
 
     private static function getClientIp(
