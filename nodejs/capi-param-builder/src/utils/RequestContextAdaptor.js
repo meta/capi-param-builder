@@ -167,8 +167,11 @@ class RequestContextAdaptor {
       }
 
       // Cookies (Try framework first, then fallback to manual). Same
-      // array-rejection rationale as above.
-      if (req.cookies && typeof req.cookies === 'object' && !Array.isArray(req.cookies)) {
+      // array-rejection rationale as above. A cookie jar from the `cookies`
+      // package (Cookies.express(), Koa's ctx.cookies) holds no values, only
+      // get()/set(), so read the Cookie header for it.
+      if (req.cookies && typeof req.cookies === 'object' && !Array.isArray(req.cookies) &&
+          typeof req.cookies.get !== 'function') {
         cookies = req.cookies;
         // `req.cookies` keeps one value per name. If its `_fbp` is malformed,
         // a well-formed one may follow it in the raw header.

@@ -453,6 +453,38 @@ describe('RequestContextAdaptor', () => {
     // Koa Framework Tests
     // =========================================================================
 
+    describe('Cookie jar (cookies package)', () => {
+        test('a jar with get() is not taken as the cookie map', () => {
+            // Shape of Koa's ctx.cookies and Cookies.express()'s req.cookies:
+            // values are reached through get(), never as own properties.
+            const jar = { request: {}, keys: undefined, get() {}, set() {} };
+            const ctx = {
+                req: {
+                    headers: {
+                        host: 'shop.example.com',
+                        cookie: '_fbp=fb.1.1700000000000.1111111111; other=x',
+                    },
+                    url: '/t',
+                },
+                cookies: jar,
+            };
+            const result = RequestContextAdaptor.extract(ctx);
+            expect(result.cookies).toEqual({
+                _fbp: 'fb.1.1700000000000.1111111111',
+                other: 'x',
+            });
+        });
+
+        test('a parsed cookie map with a cookie named get is still used', () => {
+            const req = {
+                headers: { host: 'example.com', cookie: '_fbp=from_header' },
+                cookies: { get: 'value', _fbp: 'from_parser' },
+            };
+            const result = RequestContextAdaptor.extract(req);
+            expect(result.cookies).toEqual({ get: 'value', _fbp: 'from_parser' });
+        });
+    });
+
     describe('Koa Framework', () => {
         test('typical Koa request with req wrapper', () => {
             // Koa wraps the native request in .req
