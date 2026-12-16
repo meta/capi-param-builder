@@ -20,7 +20,7 @@ examples.
 
 | Language | Version | Package | Registry |
 |----------|---------|---------|----------|
-| PHP | 1.3.2 | `facebook/capi-param-builder-php` | [Packagist](https://packagist.org/packages/facebook/capi-param-builder-php) |
+| PHP | 1.3.3 | `facebook/capi-param-builder-php` | [Packagist](https://packagist.org/packages/facebook/capi-param-builder-php) |
 | NodeJS | 1.3.2 | `capi-param-builder-nodejs` | [npm](https://www.npmjs.com/package/capi-param-builder-nodejs) |
 | Python | 1.3.2 | `capi-param-builder-python` | [PyPI](https://pypi.org/project/capi-param-builder-python/) |
 | Java | 1.3.0 | `com.facebook.capi.sdk:capi-param-builder` | [Maven Central](https://mvnrepository.com/artifact/com.facebook.capi.sdk/capi-param-builder) |

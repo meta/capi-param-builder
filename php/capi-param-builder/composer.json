@@ -1,6 +1,6 @@
 {
   "name": "facebook/capi-param-builder-php",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "Parameter builder SDK for Conversion API events",
   "require": {
     "php": ">=7.4"
