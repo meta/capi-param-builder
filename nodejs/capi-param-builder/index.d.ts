@@ -63,6 +63,20 @@ export declare class PlainDataObject {
 }
 
 /**
+ * Reads the request details ParamBuilder uses from a Node.js HTTP request
+ * (http.IncomingMessage, or an Express, Fastify, Koa or NestJS request).
+ */
+export declare class RequestContextAdaptor {
+  /**
+   * Extract the host, query, cookies, referer, client IP headers, scheme and
+   * URL from a request
+   * @param req The HTTP request object
+   * @returns The request details, which processRequestFromContext accepts
+   */
+  static extract(req?: object | null): PlainDataObject;
+}
+
+/**
  * Interface for ETLD+1 resolver object
  */
 export interface ETLD1Resolver {

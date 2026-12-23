@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Export `RequestContextAdaptor` from the package entry point, with its type in `index.d.ts`. `RequestContextAdaptor.extract(req)` returns the `PlainDataObject` that `processRequestFromContext` reads, so callers that need the request's cookies, such as the Business SDK, no longer require `src/utils/RequestContextAdaptor` by path.
 - DOB normalization drops impossible calendar dates (for example `02-31-1999` or `02-29-2023`) instead of normalizing them; the day must exist in the given month and year.
 - Resolve ambiguous click-ID inputs the same way as Client JS ([#45](https://github.com/meta/capi-param-builder/issues/45)):
   - `processRequestFromContext` reads the query from the raw request URL, so the first `fbclid` wins and `fbclid[0]=…` is ignored. Before, it used Express's `req.query`, which turned `?fbclid=A&fbclid=B` into the click ID `A,B` and `?fbclid[a]=B` into `[object Object]`. Without Express it used `URLSearchParams`, where the last `fbclid` won.

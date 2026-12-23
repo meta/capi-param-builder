@@ -8,6 +8,7 @@
 'use strict';
 
 const RequestContextAdaptor = require('../src/utils/RequestContextAdaptor');
+const PackageRoot = require('..');
 const PlainDataObject = require('../src/model/PlainDataObject');
 
 /**
@@ -1636,5 +1637,16 @@ describe('RequestContextAdaptor', () => {
             expect(result.scheme).toBe('https');
             expect(result.request_uri).toBe('/v2/products?category=shoes');
         });
+    });
+});
+
+describe('package root', () => {
+    test('exports RequestContextAdaptor', () => {
+        expect(PackageRoot.RequestContextAdaptor).toBe(RequestContextAdaptor);
+        const result = PackageRoot.RequestContextAdaptor.extract({
+            headers: {host: 'example.com', cookie: '_fbp=fb.1.123.456'},
+        });
+        expect(result).toBeInstanceOf(PackageRoot.PlainDataObject);
+        expect(result.cookies._fbp).toBe('fb.1.123.456');
     });
 });
