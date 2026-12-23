@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
-- Resolve ambiguous click-ID inputs the same way as Client JS, PHP and Node ([#45](https://github.com/facebook/capi-param-builder/issues/45)):
+- Resolve ambiguous click-ID inputs the same way as Client JS, PHP and Node ([#45](https://github.com/meta/capi-param-builder/issues/45)):
   - An empty `fbclid` (`?fbclid=`, `?fbclid=&fbclid=B`) is no longer turned into the malformed FBC `fb.<i>.<time>..<appendix>`. It counts as absent, so the referer's `fbclid` is used instead.
   - The first `_fbc` cookie in the Cookie header wins (it used to be the last).
   - `_fbc` / `_fbp` cookies must have the `fb.<digits>.<digits>.<payload>` structure.
@@ -13,11 +13,11 @@ All notable changes to this project will be documented in this file.
   - An `fbclid` with a malformed percent-escape or invalid UTF-8 is ignored instead of being decoded leniently.
   - A malformed Referer header no longer raises `ValueError` from `urlparse`.
   - The example server uses `process_request_from_context`. `SimpleCookie` kept the last same-name cookie and dropped every cookie when one name was invalid.
-- Apply the Meta Pixel's click-ID rules, which Client JS also follows ([#45](https://github.com/facebook/capi-param-builder/issues/45)):
+- Apply the Meta Pixel's click-ID rules, which Client JS also follows ([#45](https://github.com/meta/capi-param-builder/issues/45)):
   - A click ID counts only if it is made of letters, digits, `_`, `.`, `~` and `-`. Any other value is ignored, and the referer's `fbclid` is used instead.
   - Dots in a click ID are stored as `__DOT__`, as the Pixel stores them, so the Pixel and the SDK no longer see different click IDs in the same `_fbc`.
   - For a click ID longer than 500 characters, there is no FBC at all: `get_fbc()` returns `None`, even when an `_fbc` cookie exists, and no `_fbc` cookie is set.
-- When the request carries several `_fbp` cookies, the first well-formed one is used ([#45](https://github.com/facebook/capi-param-builder/issues/45)). A malformed `_fbp` listed first (for example one with a 9-character appendix or an empty payload, written by another tool) made the SDK mint a new `_fbp` and set it on the site's domain, which replaced the valid browser ID; the malformed cookie stayed first, so this repeated on every request. A new `_fbp` is now minted only when none is well-formed. `_fbc` still uses the first cookie, as Client JS and the Meta Pixel do.
+- When the request carries several `_fbp` cookies, the first well-formed one is used ([#45](https://github.com/meta/capi-param-builder/issues/45)). A malformed `_fbp` listed first (for example one with a 9-character appendix or an empty payload, written by another tool) made the SDK mint a new `_fbp` and set it on the site's domain, which replaced the valid browser ID; the malformed cookie stayed first, so this repeated on every request. A new `_fbp` is now minted only when none is well-formed. `_fbc` still uses the first cookie, as Client JS and the Meta Pixel do.
 - Without `REQUEST_URI`, the event source URL percent-encodes `SCRIPT_NAME` + `PATH_INFO` again (PEP 3333 latin-1 bytes), so non-ASCII paths are no longer garbled and an encoded `?` stays in the path.
 - The referer's `fbclid` is read the way Client JS reads it: the first `fbclid` after any `?`, `#` or `&`. A hash-route Referer (`https://x.com/#/p?fbclid=X`) now gives the click ID.
 - An `fbclid` holding a raw invalid UTF-8 byte in an ASGI `query_string` (`b"fbclid=a\xffb"`) is ignored, as in WSGI. Before, the byte was dropped and the click ID `ab` was used.

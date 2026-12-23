@@ -1,7 +1,7 @@
 # Conversions API parameter builder feature for Client-side JavaScript
 
 [![npm](https://img.shields.io/npm/v/meta-capi-param-builder-clientjs)](https://www.npmjs.com/package/meta-capi-param-builder-clientjs)
-[![License](https://img.shields.io/badge/license-Facebook%20Platform-blue.svg?style=flat-square)](https://github.com/facebook/capi-param-builder/blob/main/client_js/LICENSE)
+[![License](https://img.shields.io/badge/license-Facebook%20Platform-blue.svg?style=flat-square)](https://github.com/meta/capi-param-builder/blob/main/client_js/LICENSE)
 
 ## Introduction
 

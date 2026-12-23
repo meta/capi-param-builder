@@ -125,7 +125,7 @@ All rights reserved.
 
 This source code is licensed under the license found in the LICENSE file
 in the root directory of this source tree:
-https://github.com/facebook/capi-param-builder/blob/main/LICENSE`,
+https://github.com/meta/capi-param-builder/blob/main/LICENSE`,
       raw: false,
       entryOnly: true,
     }),

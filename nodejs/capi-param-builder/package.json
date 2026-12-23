@@ -2,7 +2,7 @@
   "name": "capi-param-builder-nodejs",
   "version": "1.3.2",
   "description": "SDK for building params for Conversion API events",
-  "repository": "https://github.com/facebook/capi-param-builder",
+  "repository": "https://github.com/meta/capi-param-builder",
   "main": "index.js",
   "types": "index.d.ts",
   "scripts": {

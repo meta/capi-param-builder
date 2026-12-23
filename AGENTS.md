@@ -7,7 +7,7 @@ to improve the quality of Conversions API parameter retrieval and validation.
 The SDK ensures event parameters adhere to best practices across multiple
 platforms.
 
-**Repository:** https://github.com/facebook/capi-param-builder
+**Repository:** https://github.com/meta/capi-param-builder
 
 ### Supported Languages
 

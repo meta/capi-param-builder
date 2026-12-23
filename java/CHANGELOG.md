@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
-- Resolve ambiguous click-ID inputs the same way as Client JS, PHP and Node ([#45](https://github.com/facebook/capi-param-builder/issues/45)):
+- Resolve ambiguous click-ID inputs the same way as Client JS, PHP and Node ([#45](https://github.com/meta/capi-param-builder/issues/45)):
   - A repeated referrer `fbclid` (`?fbclid=A&fbclid=B`) gives `A` instead of the concatenated click ID `AB`.
   - Referrers with characters `java.net.URI` rejects but browsers send unescaped (such as `|`, `^`, `{`) no longer lose their `fbclid`.
   - An empty page `fbclid` counts as absent, so the referrer's `fbclid` is used instead.
@@ -12,11 +12,11 @@ All notable changes to this project will be documented in this file.
   - `_fbc` / `_fbp` cookies must have the `fb.<digits>.<digits>.<payload>` structure. `fb.1.123.abc.` (trailing dot) is now rejected instead of being treated as a cookie without an appendix.
   - An `fbclid` with a malformed percent-escape or invalid UTF-8 is ignored instead of being decoded with replacement characters.
   - The Spring Boot examples use `processRequestFromContext`. They copied cookies into a `HashMap`, where the last same-name cookie won.
-- Apply the Meta Pixel's click-ID rules, which Client JS also follows ([#45](https://github.com/facebook/capi-param-builder/issues/45)):
+- Apply the Meta Pixel's click-ID rules, which Client JS also follows ([#45](https://github.com/meta/capi-param-builder/issues/45)):
   - A click ID counts only if it is made of letters, digits, `_`, `.`, `~` and `-`. Any other value is ignored, and the referrer's `fbclid` is used instead.
   - Dots in a click ID are stored as `__DOT__`, as the Pixel stores them, so the Pixel and the SDK no longer see different click IDs in the same `_fbc`.
   - For a click ID longer than 500 characters, there is no FBC at all: `getFbc()` returns `null`, even when an `_fbc` cookie exists, and no `_fbc` cookie is set.
-- When the request carries several `_fbp` cookies, the first well-formed one is used ([#45](https://github.com/facebook/capi-param-builder/issues/45)). A malformed `_fbp` listed first (for example one with a 9-character appendix or an empty payload, written by another tool) made the SDK mint a new `_fbp` and set it on the site's domain, which replaced the valid browser ID; the malformed cookie stayed first, so this repeated on every request. A new `_fbp` is now minted only when none is well-formed. `_fbc` still uses the first cookie, as Client JS and the Meta Pixel do. This applies to the Cookie header, Servlet `getCookies()` and WebFlux `getCookies()`.
+- When the request carries several `_fbp` cookies, the first well-formed one is used ([#45](https://github.com/meta/capi-param-builder/issues/45)). A malformed `_fbp` listed first (for example one with a 9-character appendix or an empty payload, written by another tool) made the SDK mint a new `_fbp` and set it on the site's domain, which replaced the valid browser ID; the malformed cookie stayed first, so this repeated on every request. A new `_fbp` is now minted only when none is well-formed. `_fbc` still uses the first cookie, as Client JS and the Meta Pixel do. This applies to the Cookie header, Servlet `getCookies()` and WebFlux `getCookies()`.
 - `processRequestFromContext` now reads Host, Referer and other request values from non-public request wrappers that override public methods, such as Spring Security's firewalled requests (`StrictHttpFirewall` in Servlet apps, `StrictServerWebExchangeFirewall` in WebFlux). Before, those values were silently dropped, so `getEventSourceUrl()` and `getReferrerUrl()` returned `null` and cookies were set without a domain.
 - An empty Host, or one that holds only a port, no longer writes a line to `System.err` on every request, and a port-only Host (`:80`) no longer throws `StringIndexOutOfBoundsException` from `processRequest`.
 - A referrer whose query string sits in a hash route (`https://x.com/#/p?fbclid=X`) now gives the click ID, as Client JS reads it.

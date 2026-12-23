@@ -38,13 +38,13 @@ publishing {
             pom {
                 name = 'capi-param-builder'
                 description = 'Parameter builder for Conversions API'
-                url = 'https://github.com/facebook/capi-param-builder'
+                url = 'https://github.com/meta/capi-param-builder'
                 inceptionYear = '2019'
 
                 licenses {
                     license {
                         name = 'Meta platform license'
-                        url = 'https://github.com/facebook/capi-param-builder/blob/main/LICENSE'
+                        url = 'https://github.com/meta/capi-param-builder/blob/main/LICENSE'
                     }
                 }
                 developers {
@@ -54,9 +54,9 @@ publishing {
                     }
                 }
                 scm {
-                    connection = 'scm:git:git://github.com/facebook/capi-param-builder.git'
-                    developerConnection = 'scm:git:ssh://github.com/facebook/capi-param-builder.git'
-                    url = 'https://github.com/facebook/capi-param-builder'
+                    connection = 'scm:git:git://github.com/meta/capi-param-builder.git'
+                    developerConnection = 'scm:git:ssh://github.com/meta/capi-param-builder.git'
+                    url = 'https://github.com/meta/capi-param-builder'
                 }
             }
         }

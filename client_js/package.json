@@ -6,10 +6,10 @@
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/facebook/capi-param-builder.git",
+    "url": "git+https://github.com/meta/capi-param-builder.git",
     "directory": "client_js"
   },
-  "homepage": "https://github.com/facebook/capi-param-builder#readme",
+  "homepage": "https://github.com/meta/capi-param-builder#readme",
   "main": "dist/clientParamBuilder.bundle.js",
   "files": [
     "dist/",
