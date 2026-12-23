@@ -170,6 +170,7 @@ for (CookieSetting updatedCookie : updatedCookieList) {
       Cookie cookie = new Cookie(updatedCookie.getName(), updatedCookie.getValue());
       cookie.setMaxAge(updatedCookie.getMaxAge());
       cookie.setDomain(updatedCookie.getDomain());
+      cookie.setPath("/");
       response.addCookie(cookie);
     }
 ```
@@ -185,6 +186,7 @@ for (CookieSetting updatedCookie : paramBuilder.getCookiesToSet()) {
       Cookie cookie = new Cookie(updatedCookie.getName(), updatedCookie.getValue());
       cookie.setMaxAge(updatedCookie.getMaxAge());
       cookie.setDomain(updatedCookie.getDomain());
+      cookie.setPath("/");
       response.addCookie(cookie);
     }
 ```
