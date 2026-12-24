@@ -111,7 +111,7 @@ import com.facebook.capi.sdk.ParamBuilder;
 
 ```
 // Option 1 - Recommended: input list of etld+1 domains
-ParamBuilder paramBuilder = new ParamBuilder(Arrays.asList('example.com', 'yourDomain.com'));
+ParamBuilder paramBuilder = new ParamBuilder(Arrays.asList("example.com", "yourDomain.com"));
 
 // Option 2: get your own etld+1 resolver to analysis and return your ETLD+1.
 // ParamBuilder paramBuilder = new ParamBuilder(new YourETLDPlusOneResolver());

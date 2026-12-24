@@ -72,7 +72,7 @@ This section covers how to use the SDK and provide suggestions on the API usage.
 2. Import the class in your file. And construct the ParamBuilder class.
 
 ```
-const {ParamBuilder} = require('capi-param-builder');
+const {ParamBuilder} = require('capi-param-builder-nodejs');
 
 
 // [Recommended] Option 1: List of ETLD+1 for your website domains.
@@ -123,7 +123,7 @@ const cookiesToSet = builder.processRequest(
 4.  [Recommended] Save the `cookiesToSet` as first-party cookies to keep fbc and
     fbp consistent across all events. Based on your webserver framework, the
     save cookie API may vary. Feel free to choose the best fit for your use
-    case.Below is one example excerpted from the demo application.
+    case. Below is one example.
 
 Recommended: get the list of `cookiesToSet` from API call in step 3.
 
@@ -131,10 +131,11 @@ Recommended: get the list of `cookiesToSet` from API call in step 3.
 // Call processRequestFromContext in above step 3.
 // The returned cookiesToSet is the recommended list of cookies to be saved.
 const cookiesToSet = builder.processRequestFromContext(req);
+// appendHeader keeps any cookies already set on the response.
 for (const cookie of cookiesToSet) {
- responseCookies.push(cookie.name + '=' + cookie.value + '; Max-Age=' + cookie.maxAge + '; Domain=' + cookie.domain + '; Path=/');
+  res.appendHeader('Set-Cookie', cookie.name + '=' + cookie.value + '; Max-Age=' +
+  cookie.maxAge + '; Domain=' + cookie.domain + '; Path=/');
 }
-res.setHeader('Set-Cookie', responseCookies);
 ```
 
 Optional: call `builder.getCookiesToSet()` to get the list of cookies to be
@@ -142,10 +143,9 @@ saved.
 
 ```
 for (const cookie of builder.getCookiesToSet()) {
-  responseCookies.push(cookie.name + '=' + cookie.value + '; Max-Age=' +
+  res.appendHeader('Set-Cookie', cookie.name + '=' + cookie.value + '; Max-Age=' +
   cookie.maxAge + '; Domain=' + cookie.domain + '; Path=/');
 }
-res.setHeader('Set-Cookie', responseCookies);
 ```
 
 5.  Get fbc/fbp, client_ip_address, event_source_url, referrer_url, normalized and hashed PII values
