@@ -208,6 +208,67 @@ describe('Test cookieUtil', () => {
     expect(storedCookie).toBe(`_fbi=${ipAddress}.${APPENDIX_NET_NEW_STR}`);
   });
 
+  test('writeCookieWithToken succeeds when an older same-name cookie is listed first', () => {
+    const attemptedCookies = [];
+    const existing = ['_fbi=2001:db8::old.' + APPENDIX_NET_NEW_STR];
+    const written = [];
+    Object.defineProperty(document, 'cookie', {
+      configurable: true,
+      get: () => [...existing, ...written].join('; '),
+      set: (cookie) => {
+        attemptedCookies.push(cookie);
+        if (!cookie.includes('domain=.com;')) {
+          written.push(cookie.split(';')[0]);
+        }
+      },
+    });
+    window.location.hostname = 'www.example.com';
+
+    const ipAddress = '2001:4860:4860::8888';
+    const result = writeCookieWithToken(
+      '_fbi',
+      ipAddress,
+      false,
+      1000,
+      APPENDIX_NET_NEW_STR
+    );
+
+    expect(result).toBe(true);
+    expect(attemptedCookies).toHaveLength(2);
+    expect(written).toEqual([`_fbi=${ipAddress}.${APPENDIX_NET_NEW_STR}`]);
+  });
+
+  test('writeCookieWithToken matches encoded values when needEncoding is true', () => {
+    const attemptedCookies = [];
+    let storedCookie = '';
+    Object.defineProperty(document, 'cookie', {
+      configurable: true,
+      get: () => storedCookie,
+      set: (cookie) => {
+        attemptedCookies.push(cookie);
+        if (!cookie.includes('domain=.com;')) {
+          storedCookie = cookie.split(';')[0];
+        }
+      },
+    });
+    window.location.hostname = 'www.example.com';
+
+    const value = '2001:4860:4860::8888';
+    const result = writeCookieWithToken(
+      '_fbi',
+      value,
+      true,
+      1000,
+      APPENDIX_NET_NEW_STR
+    );
+
+    expect(result).toBe(true);
+    expect(attemptedCookies).toHaveLength(2);
+    expect(storedCookie).toBe(
+      `_fbi=${encodeURIComponent(`${value}.${APPENDIX_NET_NEW_STR}`)}`
+    );
+  });
+
   test('mintDomainScopedBrowserIDCookieValue', () => {
     const browserID = mintDomainScopedBrowserIDCookieValue();
     expect(browserID.length).toBeLessThan(19); // equal or less than 18

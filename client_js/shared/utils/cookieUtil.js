@@ -273,6 +273,9 @@ function writeCookieWithToken(name, value, needEncoding, ttlInMs, appendix) {
   const fullHostname = window.location.hostname;
   const domainParts = fullHostname.split('.');
   const valueWithAppendix = [value, appendix].join('.');
+  const expectedValue = needEncoding
+    ? encodeURIComponent(valueWithAppendix)
+    : valueWithAppendix;
 
   // Attempt to write to the highest level domain we can
   for (
@@ -288,7 +291,9 @@ function writeCookieWithToken(name, value, needEncoding, ttlInMs, appendix) {
       writeCookieRawWithoutEncoding(name, valueWithAppendix, domain, ttlInMs);
     }
 
-    if (readCookieRaw(name) === valueWithAppendix) {
+    // Only the value just written counts: an older cookie with the same name
+    // listed first must not hide a successful write.
+    if (readAllCookiesRaw(name).indexOf(expectedValue) !== -1) {
       return true;
     }
   }
